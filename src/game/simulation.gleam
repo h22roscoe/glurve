@@ -28,6 +28,35 @@ pub const trail_radius = 3.0
 /// always touching.
 const own_trail_grace_points = 50
 
+/// How often trails have gaps in them.
+pub type Gaps {
+  NoGaps
+  RareGaps
+  NormalGaps
+  FrequentGaps
+}
+
+pub fn gaps_to_string(gaps: Gaps) -> String {
+  case gaps {
+    NoGaps -> "Off"
+    RareGaps -> "Rare"
+    NormalGaps -> "Normal"
+    FrequentGaps -> "Often"
+  }
+}
+
+pub fn gaps_from_string(gaps: String) -> Result(Gaps, Nil) {
+  case gaps {
+    "Off" -> Ok(NoGaps)
+    "Rare" -> Ok(RareGaps)
+    "Normal" -> Ok(NormalGaps)
+    "Often" -> Ok(FrequentGaps)
+    _ -> Error(Nil)
+  }
+}
+
+pub const all_gaps = [NoGaps, RareGaps, NormalGaps, FrequentGaps]
+
 pub type Gap {
   /// Leaving a trail until the given step.
   Solid(until: Int)
@@ -50,7 +79,13 @@ pub type Snake {
 }
 
 pub type Simulation {
-  Simulation(size: Int, step: Int, snakes: Dict(String, Snake), seed: Seed)
+  Simulation(
+    size: Int,
+    step: Int,
+    snakes: Dict(String, Snake),
+    seed: Seed,
+    gaps: Gaps,
+  )
 }
 
 /// The board is square, and bigger for more players.
@@ -58,7 +93,11 @@ pub fn board_size(players: Int) -> Int {
   int.clamp(480 + int.max(0, players - 2) * 40, min: 480, max: 900)
 }
 
-pub fn new(players: List(#(String, Colour)), seed: Seed) -> Simulation {
+pub fn new(
+  players: List(#(String, Colour)),
+  gaps: Gaps,
+  seed: Seed,
+) -> Simulation {
   let size = board_size(list.length(players))
   let #(snakes, seed) =
     list.fold(players, #([], seed), fn(acc, player) {
@@ -66,7 +105,7 @@ pub fn new(players: List(#(String, Colour)), seed: Seed) -> Simulation {
       let #(id, colour) = player
       let #(#(x, y), seed) = start_position(size, snakes, seed)
       let #(angle, seed) = start_angle(size, x, y, seed)
-      let #(solid_for, seed) = random.step(solid_for(), seed)
+      let #(solid_for, seed) = random.step(solid_for(gaps), seed)
       let snake =
         Snake(
           id:,
@@ -82,7 +121,7 @@ pub fn new(players: List(#(String, Colour)), seed: Seed) -> Simulation {
       #([snake, ..snakes], seed)
     })
   let snakes = snakes |> list.map(fn(s) { #(s.id, s) }) |> dict.from_list
-  Simulation(size:, step: 0, snakes:, seed:)
+  Simulation(size:, step: 0, snakes:, seed:, gaps:)
 }
 
 /// Somewhere in the middle 60% of the board, not too close to anyone else.
@@ -131,8 +170,14 @@ fn start_angle(size: Int, x: Float, y: Float, seed: Seed) -> #(Float, Seed) {
 }
 
 /// How many steps a stretch of trail lasts before the next gap.
-fn solid_for() -> random.Generator(Int) {
-  random.int(150, 500)
+fn solid_for(gaps: Gaps) -> random.Generator(Int) {
+  case gaps {
+    // Longer than any game: in 10 minutes there are 60,000 steps.
+    NoGaps -> random.constant(1_000_000_000)
+    RareGaps -> random.int(400, 900)
+    NormalGaps -> random.int(150, 500)
+    FrequentGaps -> random.int(80, 250)
+  }
 }
 
 /// How many steps a gap lasts.
@@ -172,8 +217,7 @@ pub fn step(
       case snake.alive {
         False -> #([snake, ..moved], changes, seed)
         True -> {
-          let #(snake, change, seed) =
-            move(snake, simulation.step, simulation.size, seed)
+          let #(snake, change, seed) = move(snake, simulation, seed)
           let changes = case change {
             Some(change) -> [#(snake.id, change), ..changes]
             None -> changes
@@ -208,10 +252,11 @@ pub fn step(
 
 fn move(
   snake: Snake,
-  step: Int,
-  size: Int,
+  simulation: Simulation,
   seed: Seed,
 ) -> #(Snake, Option(trail.Change), Seed) {
+  let step = simulation.step
+  let size = simulation.size
   let angle = turn(snake, size)
   let x = snake.x +. maths.cos(angle) *. speed
   let y = snake.y +. maths.sin(angle) *. speed
@@ -222,7 +267,7 @@ fn move(
       #(Gapping(step + steps), seed)
     }
     Gapping(until) if step >= until -> {
-      let #(steps, seed) = random.step(solid_for(), seed)
+      let #(steps, seed) = random.step(solid_for(simulation.gaps), seed)
       #(Solid(step + steps), seed)
     }
     gap -> #(gap, seed)

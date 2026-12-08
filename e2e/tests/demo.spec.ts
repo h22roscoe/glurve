@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { newPlayer, roomItem } from "./helpers";
+import { newPlayer, roomHeading, roomItem } from "./helpers";
 
 // Not a test: plays a longer two-player game so the recorded video makes a
 // decent demo GIF for the README. Run with:
@@ -28,10 +28,10 @@ test("demo game", async ({ browser }) => {
 
   await host.locator("#room-name").fill(room);
   await host.getByRole("button", { name: "Create Room" }).click();
-  await expect(roomItem(host, room).getByText("Joined")).toBeVisible();
+  await expect(roomHeading(host, room)).toBeVisible();
   await roomItem(guest, room).getByRole("button", { name: "Join" }).click();
-  await expect(roomItem(guest, room).getByText("Joined")).toBeVisible();
-  await expect(roomItem(host, room)).toContainText("Players: 2/");
+  await expect(roomHeading(guest, room)).toBeVisible();
+  await expect(host.locator(".room-header")).toContainText("2 of");
   for (const page of [host, guest]) {
     await page.getByRole("button", { name: "Ready", exact: true }).click();
   }
@@ -41,7 +41,7 @@ test("demo game", async ({ browser }) => {
   }
   await host.waitForTimeout(3_200);
   await Promise.all([weave(host, "ArrowLeft", 10_000), weave(guest, "ArrowRight", 10_000)]);
-  await expect(host.locator("#game-svg text", { hasText: /You Win!|Game Over/ }))
+  await expect(host.locator("#game-svg text", { hasText: /wins round|win round|Nobody wins/ }))
     .toBeVisible({ timeout: 60_000 });
   await host.waitForTimeout(1_500);
   for (const page of [host, guest]) await page.context().close();

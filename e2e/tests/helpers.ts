@@ -23,3 +23,8 @@ export function roomItem(page: Page, room: string) {
     has: page.getByRole("heading", { name: room, exact: true }),
   });
 }
+
+// Once you're in a room, its name heads the room screen.
+export function roomHeading(page: Page, room: string) {
+  return page.getByRole("heading", { name: room, level: 1, exact: true });
+}

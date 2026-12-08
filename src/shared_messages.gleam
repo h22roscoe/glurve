@@ -19,7 +19,9 @@ pub type LobbySharedMsg {
   PlayerBecameNotReady(player_id: String)
   PlayerIsChangingColour(player_id: String)
   PlayerHasPickedColour(player_id: String, colour: colour.Colour)
-  AllPlayersReady
   PlayerExitedGame(player_id: String)
-  LobbyClosed
+  LobbyClosed(lobby_id: String)
+  /// Something else about the lobby changed, such as its settings or the
+  /// match being played: get its info again.
+  LobbyUpdated(lobby_id: String)
 }

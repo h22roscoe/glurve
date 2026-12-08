@@ -3,9 +3,10 @@
 //// from each update, draws them, and sends the player's turns.
 
 import game/game_server.{
-  type Head, type Phase, type Update, Countdown, Ended, Frame, Head, Playing,
-  Snapshot,
+  type Head, type Phase, type Update, Countdown, Frame, Head, MatchOver, Playing,
+  RoundOver, Snapshot,
 }
+import game/match.{type Match}
 import game/trail.{type Trail}
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
@@ -14,7 +15,6 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam_community/colour as community_colour
 import gleam_community/maths
 import lustre.{type App}
 import lustre/attribute
@@ -62,6 +62,8 @@ pub type Model {
 pub type Board {
   Board(
     phase: Phase,
+    match: Match,
+    names: Dict(String, String),
     size: Int,
     colours: Dict(String, Colour),
     heads: Dict(String, Head),
@@ -109,9 +111,11 @@ fn turn(model: Model, direction: TurnDirection) -> #(Model, Effect(GameMsg)) {
 
 fn apply(board: Option(Board), update: Update) -> Board {
   case update, board {
-    Snapshot(phase:, size:, snakes:), _ ->
+    Snapshot(phase:, match:, names:, size:, snakes:), _ ->
       Board(
         phase:,
+        match:,
+        names:,
         size:,
         colours: snakes
           |> list.map(fn(s) { #(s.id, s.colour) })
@@ -128,10 +132,11 @@ fn apply(board: Option(Board), update: Update) -> Board {
           |> list.map(fn(s) { #(s.id, s.trail) })
           |> dict.from_list,
       )
-    Frame(phase:, heads:, changes:), Some(board) ->
+    Frame(phase:, match:, heads:, changes:), Some(board) ->
       Board(
         ..board,
         phase:,
+        match:,
         heads: heads |> list.map(fn(h) { #(h.id, h) }) |> dict.from_list,
         trails: list.fold(changes, board.trails, fn(trails, change) {
           let #(id, change) = change
@@ -351,13 +356,39 @@ fn view_board(model: Model, board: Board) -> Element(GameMsg) {
 
   // The trails stay on the board at the end, under the result.
   let me = Some(model.player_id)
+  let round = int.to_string(board.match.round)
+  let name = fn(id) {
+    dict.get(board.names, id) |> option.from_result |> option.unwrap("Someone")
+  }
+  let next_round = "Scores next"
   let overlay = case board.phase {
-    Countdown(count) -> draw_countdown(count)
-    Ended(winner) if winner == me -> [
-      #("result", result_text("You Win!")),
+    Countdown(count) -> [
+      #("countdown", draw_countdown(count)),
+      #("banner", banner("Round " <> round, "Get ready", y: 22)),
     ]
-    Ended(_) -> [#("result", result_text("Game Over"))]
     Playing -> []
+    RoundOver(winner) if winner == me -> [
+      #("banner", banner("You win round " <> round <> "!", next_round, y: 50)),
+    ]
+    RoundOver(Some(winner)) -> [
+      #(
+        "banner",
+        banner(name(winner) <> " wins round " <> round, next_round, y: 50),
+      ),
+    ]
+    RoundOver(None) -> [
+      #("banner", banner("Nobody wins round " <> round, next_round, y: 50)),
+    ]
+    MatchOver(winner) if winner == me -> [
+      #("banner", banner("You win the match!", back_to_room, y: 50)),
+    ]
+    MatchOver(Some(winner)) -> [
+      #(
+        "banner",
+        banner(name(winner) <> " wins the match", back_to_room, y: 50),
+      ),
+    ]
+    MatchOver(None) -> [#("banner", banner("Game over", back_to_room, y: 50))]
   }
 
   let size = int.to_string(board.size)
@@ -488,44 +519,54 @@ fn draw_head(head: Head, colour: Colour) -> #(String, Element(GameMsg)) {
   )
 }
 
-fn result_text(text: String) -> Element(GameMsg) {
-  svg.text(
-    [
-      attribute.attribute("x", "50%"),
-      attribute.attribute("y", "50%"),
-      attribute.attribute("text-anchor", "middle"),
-      attribute.attribute("dominant-baseline", "middle"),
-      attribute.attribute("font-size", "24"),
-      attribute.attribute("font-family", "sans-serif"),
-      attribute.attribute("fill", "#f3b2ef"),
-    ],
-    text,
-  )
-}
+const back_to_room = "Back to the room shortly"
 
-pub fn draw_countdown(count: Int) -> List(#(String, Element(GameMsg))) {
-  let countdown_colour = case
-    community_colour.from_hsla(0.824, 0.73, 0.83, 0.15)
-  {
-    Ok(c) -> c
-    Error(_) -> community_colour.black
-  }
-
-  let countdown_text =
+/// A band across the board, `y` percent of the way down, with a title and a
+/// smaller line under it. It sits over the trails, so it has a solid
+/// background to stay readable.
+fn banner(title: String, subtitle: String, y y: Int) -> Element(GameMsg) {
+  let at = fn(offset) { int.to_string(y + offset) <> "%" }
+  svg.g([attribute.class("banner")], [
+    svg.rect([
+      attribute.class("banner-band"),
+      attribute.attribute("x", "0"),
+      attribute.attribute("y", at(-8)),
+      attribute.attribute("width", "100%"),
+      attribute.attribute("height", "16%"),
+    ]),
     svg.text(
       [
+        attribute.class("banner-title"),
         attribute.attribute("x", "50%"),
-        attribute.attribute("y", "50%"),
+        attribute.attribute("y", at(-2)),
         attribute.attribute("text-anchor", "middle"),
         attribute.attribute("dominant-baseline", "middle"),
-        attribute.attribute("font-size", "200"),
-        attribute.attribute("font-family", "sans-serif"),
-        attribute.attribute(
-          "fill",
-          community_colour.to_css_rgba_string(countdown_colour),
-        ),
       ],
-      int.to_string(count),
-    )
-  [#("countdown", countdown_text)]
+      title,
+    ),
+    svg.text(
+      [
+        attribute.class("banner-subtitle"),
+        attribute.attribute("x", "50%"),
+        attribute.attribute("y", at(4)),
+        attribute.attribute("text-anchor", "middle"),
+        attribute.attribute("dominant-baseline", "middle"),
+      ],
+      subtitle,
+    ),
+  ])
+}
+
+/// The big number counting down to the start of a round.
+fn draw_countdown(count: Int) -> Element(GameMsg) {
+  svg.text(
+    [
+      attribute.class("countdown"),
+      attribute.attribute("x", "50%"),
+      attribute.attribute("y", "55%"),
+      attribute.attribute("text-anchor", "middle"),
+      attribute.attribute("dominant-baseline", "middle"),
+    ],
+    int.to_string(count),
+  )
 }
