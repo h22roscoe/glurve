@@ -15,7 +15,6 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam_community/colour as community_colour
 import gleam_community/maths
 import lustre.{type App}
 import lustre/attribute
@@ -361,31 +360,35 @@ fn view_board(model: Model, board: Board) -> Element(GameMsg) {
   let name = fn(id) {
     dict.get(board.names, id) |> option.from_result |> option.unwrap("Someone")
   }
+  let next_round = "Next round in a moment"
   let overlay = case board.phase {
     Countdown(count) -> [
-      #("round", result_text("Round " <> round, y: "30%")),
-      ..draw_countdown(count)
+      #("countdown", draw_countdown(count)),
+      #("banner", banner("Round " <> round, "Get ready", y: 22)),
     ]
     Playing -> []
     RoundOver(winner) if winner == me -> [
-      #("result", result_text("You win round " <> round <> "!", y: "50%")),
+      #("banner", banner("You win round " <> round <> "!", next_round, y: 50)),
     ]
     RoundOver(Some(winner)) -> [
       #(
-        "result",
-        result_text(name(winner) <> " wins round " <> round, y: "50%"),
+        "banner",
+        banner(name(winner) <> " wins round " <> round, next_round, y: 50),
       ),
     ]
     RoundOver(None) -> [
-      #("result", result_text("Nobody wins round " <> round, y: "50%")),
+      #("banner", banner("Nobody wins round " <> round, next_round, y: 50)),
     ]
     MatchOver(winner) if winner == me -> [
-      #("result", result_text("You win the match!", y: "50%")),
+      #("banner", banner("You win the match!", back_to_room, y: 50)),
     ]
     MatchOver(Some(winner)) -> [
-      #("result", result_text(name(winner) <> " wins the match", y: "50%")),
+      #(
+        "banner",
+        banner(name(winner) <> " wins the match", back_to_room, y: 50),
+      ),
     ]
-    MatchOver(None) -> [#("result", result_text("Game over", y: "50%"))]
+    MatchOver(None) -> [#("banner", banner("Game over", back_to_room, y: 50))]
   }
 
   let size = int.to_string(board.size)
@@ -516,44 +519,54 @@ fn draw_head(head: Head, colour: Colour) -> #(String, Element(GameMsg)) {
   )
 }
 
-fn result_text(text: String, y y: String) -> Element(GameMsg) {
-  svg.text(
-    [
-      attribute.attribute("x", "50%"),
-      attribute.attribute("y", y),
-      attribute.attribute("text-anchor", "middle"),
-      attribute.attribute("dominant-baseline", "middle"),
-      attribute.attribute("font-size", "24"),
-      attribute.attribute("font-family", "sans-serif"),
-      attribute.attribute("fill", "#f3b2ef"),
-    ],
-    text,
-  )
-}
+const back_to_room = "Back to the room shortly"
 
-pub fn draw_countdown(count: Int) -> List(#(String, Element(GameMsg))) {
-  let countdown_colour = case
-    community_colour.from_hsla(0.824, 0.73, 0.83, 0.15)
-  {
-    Ok(c) -> c
-    Error(_) -> community_colour.black
-  }
-
-  let countdown_text =
+/// A band across the board, `y` percent of the way down, with a title and a
+/// smaller line under it. It sits over the trails, so it has a solid
+/// background to stay readable.
+fn banner(title: String, subtitle: String, y y: Int) -> Element(GameMsg) {
+  let at = fn(offset) { int.to_string(y + offset) <> "%" }
+  svg.g([attribute.class("banner")], [
+    svg.rect([
+      attribute.class("banner-band"),
+      attribute.attribute("x", "0"),
+      attribute.attribute("y", at(-8)),
+      attribute.attribute("width", "100%"),
+      attribute.attribute("height", "16%"),
+    ]),
     svg.text(
       [
+        attribute.class("banner-title"),
         attribute.attribute("x", "50%"),
-        attribute.attribute("y", "50%"),
+        attribute.attribute("y", at(-2)),
         attribute.attribute("text-anchor", "middle"),
         attribute.attribute("dominant-baseline", "middle"),
-        attribute.attribute("font-size", "200"),
-        attribute.attribute("font-family", "sans-serif"),
-        attribute.attribute(
-          "fill",
-          community_colour.to_css_rgba_string(countdown_colour),
-        ),
       ],
-      int.to_string(count),
-    )
-  [#("countdown", countdown_text)]
+      title,
+    ),
+    svg.text(
+      [
+        attribute.class("banner-subtitle"),
+        attribute.attribute("x", "50%"),
+        attribute.attribute("y", at(4)),
+        attribute.attribute("text-anchor", "middle"),
+        attribute.attribute("dominant-baseline", "middle"),
+      ],
+      subtitle,
+    ),
+  ])
+}
+
+/// The big number counting down to the start of a round.
+fn draw_countdown(count: Int) -> Element(GameMsg) {
+  svg.text(
+    [
+      attribute.class("countdown"),
+      attribute.attribute("x", "50%"),
+      attribute.attribute("y", "55%"),
+      attribute.attribute("text-anchor", "middle"),
+      attribute.attribute("dominant-baseline", "middle"),
+    ],
+    int.to_string(count),
+  )
 }

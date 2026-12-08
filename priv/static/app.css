@@ -600,105 +600,207 @@ details[open] > .popover {
   border-radius: 0.4rem;
 }
 
-/* Game UI */
-/* ---------- GAME LAYOUT ---------- */
+/* ---------- GAME ---------- */
 #game.screen {
-  grid-template-areas:
-    "hud hud hud"
-    "board board side"
-    "controls controls side";
-  grid-template-columns: 1fr 1fr auto;
-  grid-template-rows: auto 1fr auto;
+  /* As big as fits beside the sidebar and under the nav, and always square. */
+  --sidebar: 18rem;
+  --board: min(
+    calc(min(100vw, 1100px) - 2.4rem - var(--sidebar) - 1.5rem),
+    calc(100dvh - 12rem),
+    760px
+  );
   display: grid;
-  gap: 12px;
+  grid-template-columns: var(--board) var(--sidebar);
+  justify-content: center;
+  grid-template-areas:
+    "hud hud"
+    "board side";
+  gap: 1rem 1.5rem;
+  align-items: start;
 }
 
 .hud {
   grid-area: hud;
-  display: grid;
-  grid-auto-flow: column;
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 12px;
+  gap: 0.5rem;
 }
-.hud .stat {
+
+.hud h2 {
+  margin-right: auto;
+}
+
+.stat {
+  font-size: 0.85rem;
+  font-weight: var(--font-medium);
+  color: var(--text-highlight);
   background: var(--card-background);
   border: 1px solid var(--card-border);
-  padding: 8px 10px;
-  border-radius: var(--corner-radius);
-  font-weight: var(--font-bold);
-  font-size: 12px;
+  border-radius: 999px;
+  padding: 0.2rem 0.8rem;
 }
 
 .board {
   grid-area: board;
-  justify-items: center;
   display: grid;
-  align-items: center;
+  justify-items: center;
 }
-.playfield {
-  border: 5px solid var(--card-border);
-  border-radius: var(--corner-radius);
-  box-shadow: inset 0 0 0 2px rgba(255,255,255,.02), var(--shadow);
-  place-items: center;
-  height: fit-content;
-  color: #8da3c7;
+
+/* The board is dark in both themes: the trail colours are made for it. */
+.game-wrapper {
+  --board-dark: #292d3e;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--board-dark);
+  border: 1px solid var(--card-border-highlight);
+  border-radius: calc(var(--corner-radius) * 1.5);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+body.theme-dark .game-wrapper {
+  --board-dark: #20232f;
+}
+
+.game-wrapper > lustre-server-component {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#game-svg {
+  display: block;
+  touch-action: none;
+}
+
+/* A faint light edge, so dark heads show up on the dark board. */
+#game-svg image {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.7));
+}
+
+.banner-band {
+  fill: var(--faff-pink);
+  opacity: 0.95;
+}
+
+.banner-title {
+  fill: #000;
+  font-family: var(--heading-font);
   font-weight: 700;
-  letter-spacing: .2px;
+  font-size: 30px;
+}
+
+.banner-subtitle {
+  fill: #3a2a38;
+  font-family: var(--primary-font);
+  font-size: 14px;
+}
+
+.countdown {
+  fill: #ffffff;
+  opacity: 0.18;
+  font-family: var(--heading-font);
+  font-weight: 700;
+  font-size: 200px;
 }
 
 .sidebar {
-  display: grid;
   grid-area: side;
-  gap: 12px;
-  padding: 12px;
+  display: grid;
+  gap: 1rem;
 }
-.scoreboard { display: grid; gap: 8px; }
+
+.sidebar h2 {
+  font-size: 1.1rem;
+}
+
+.sidebar .btn {
+  width: 100%;
+}
+
+.scores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
 .score-row {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 10px;
+  gap: 0.6rem;
   align-items: center;
-  background: var(--card-background);
+  padding: 0.4rem 0.6rem;
   border: 1px solid var(--card-border);
   border-radius: var(--corner-radius);
-  padding: 8px 10px;
-  font-size: 12px;
+  font-size: 0.9rem;
 }
+
+.score-row--me {
+  border-color: var(--card-border-highlight);
+  background: var(--page-background);
+}
+
+.score-name {
+  color: var(--text-highlight);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-name .you {
+  color: var(--text-muted);
+}
+
+.score {
+  font-family: var(--heading-font);
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--text-highlight);
+  font-variant-numeric: tabular-nums;
+}
+
 .swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  border: 1px solid var(--card-border);
+  width: 18px;
+  height: 18px;
+}
+
+.controls p {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 kbd {
-  background: var(--card-background);
+  font-family: var(--primary-font);
+  font-size: 0.8rem;
+  font-weight: var(--font-bold);
+  color: var(--text-highlight);
+  background: var(--card-border);
   border: 1px solid var(--card-border-highlight);
-  border-radius: var(--corner-radius);
-  box-shadow: 0px 0.25rem 0px 0px;
-  padding: 2px 6px;
-  font-weight: 700;
-  display: inline-flex;
-  gap: 0.25rem; /* 4px */
-  align-items: center;
-  justify-content: center;
-  transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); /* Tailwind's default timing */
-  line-height: 1.5; /* "leading-normal" */
-  abbr {
-    text-decoration: none; /* "[&_abbr]:no-underline" */
-  }
+  border-bottom-width: 3px;
+  border-radius: 0.35rem;
+  padding: 0 0.4rem;
+  margin-right: 0.2rem;
 }
 
-/* ---------- RESPONSIVE ---------- */
-@media (max-width: 1000px) {
+@media (max-width: 800px) {
   #game.screen {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "hud"
       "board"
-      "side"
-      "controls";
-    grid-template-columns: 1fr;
+      "side";
+  }
+
+  #game.screen {
+    --board: min(100%, 760px);
+  }
+
+  .hud h2 {
+    flex-basis: 100%;
   }
 }
 
@@ -721,16 +823,18 @@ kbd {
 .trail--pink    { stroke: #FF69B4; }
 .trail--purple  { stroke: #9B59B6; }
 .trail--red     { stroke: #FF3B30; }
-.trail--shark   { stroke: #4A6670; }   /* blue-grey */
+.trail--shark   { stroke: #6f8d99; }   /* blue-grey */
 .trail--slate   { stroke: #708090; }   /* slate grey */
 .trail--teal    { stroke: #14B8A6; }
 .trail--yellow  { stroke: #FFD400; }
 
 /* --- Patterned / special styles --- */
 
-/* Bee: alternating yellow/black along the path */
+/* The board is dark, so the black colours leave lighter trails. */
+
+/* Bee: honey */
 .trail--bee {
-  stroke: #000;
+  stroke: #ffc21a;
 }
 
 /* Camo: multi-green gradient for an earthy feel */
@@ -746,7 +850,7 @@ kbd {
 
 /* Eye: hot red with glow, slight dash pulse */
 .trail--eye {
-  stroke: #2121f5;
+  stroke: #4a4aff;
   filter: url(#glow-eye);
   animation: dash-flow 2.4s linear infinite;
 }
@@ -759,7 +863,7 @@ kbd {
 
 /* Lightning: electric blue with bright outer glow + fast motion */
 .trail--lightning {
-  stroke: #000;
+  stroke: #ffe14d;
   filter: url(#glow-lightning);
 }
 
@@ -768,9 +872,9 @@ kbd {
   stroke: url(#grad-melon);
 }
 
-/* Pirate: near-black with tiny white flecks (subtle dashes) */
+/* Pirate: bone */
 .trail--pirate {
-  stroke: #111111;
+  stroke: #e6e1d6;
 }
 
 /* Rainbow: full spectrum + gentle motion */
@@ -782,17 +886,6 @@ kbd {
 .trail--spots {
   stroke: #917154;
 }
-
-/* Orange/Green/etc above already handled; here are the themed ones left */
-.trail--lime     { stroke: #A3FF12; }
-.trail--orange   { stroke: #FF8C00; }
-.trail--pink     { stroke: #FF69B4; }
-.trail--purple   { stroke: #9B59B6; }
-.trail--red      { stroke: #FF3B30; }
-.trail--shark    { stroke: #4A6670; }
-.trail--slate    { stroke: #708090; }
-.trail--teal     { stroke: #14B8A6; }
-.trail--yellow   { stroke: #FFD400; }
 
 /* Optional: flowing dash animation used by some variants */
 @keyframes dash-flow { to { stroke-dashoffset: -1000; } }

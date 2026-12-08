@@ -713,76 +713,59 @@ fn view_game(model: AppModel) -> Element(AppMsg) {
       html.div([attribute.class("container")], [
         html.div([attribute.id("game"), attribute.class("screen")], [
           html.div([attribute.class("hud")], [
-            html.div([attribute.class("stat")], [
+            html.h2([], [html.text(lobby_info.name)]),
+            html.span([attribute.class("stat")], [
               html.text(case lobby_info.match {
                 Some(match) -> "Round " <> int.to_string(match.round)
                 None -> "Round 1"
               }),
             ]),
-            html.div([attribute.class("stat")], [
+            html.span([attribute.class("stat")], [
               html.text("First to " <> int.to_string(lobby.target(lobby_info))),
             ]),
-            html.div([attribute.class("stat")], [
+            html.span([attribute.class("stat")], [
               html.text("Gaps: " <> simulation.gaps_to_string(lobby_info.gaps)),
             ]),
           ]),
           html.div([attribute.class("board")], [
-            html.div([attribute.class("playfield")], [
-              html.main([attribute.class("game-canvas-wrapper")], [
-                html.div(
-                  [
-                    attribute.class("game-wrapper"),
-                    // Scales with viewport, capped for large screens
-                    attribute.style("width", "min(80vmin, 820px)"),
-                    attribute.style("height", "min(80vmin, 820px)"),
-                  ],
-                  [
-                    server_component.element(
-                      [
-                        // Room names can contain spaces and other characters
-                        // that are not valid in a URL path.
-                        server_component.route(
-                          "/ws/" <> uri.percent_encode(lobby_info.name),
-                        ),
-                      ],
-                      [],
-                    ),
-                  ],
-                ),
-              ]),
+            html.div([attribute.class("game-wrapper")], [
+              server_component.element(
+                [
+                  // Room names can contain spaces and other characters
+                  // that are not valid in a URL path.
+                  server_component.route(
+                    "/ws/" <> uri.percent_encode(lobby_info.name),
+                  ),
+                ],
+                [],
+              ),
             ]),
           ]),
           html.aside([attribute.class("sidebar")], [
             view_scoreboard(model, lobby_info),
-            html.div([attribute.class("panel")], [
-              html.div(
-                [
-                  attribute.style("font-weight", "800"),
-                  attribute.style("margin-bottom", "8px"),
-                ],
-                [html.text("Controls")],
-              ),
-              html.div([attribute.style("margin-bottom", "6px")], [
+            html.section([attribute.class("panel controls")], [
+              html.h2([], [html.text("Controls")]),
+              html.p([], [
                 html.kbd([attribute.title("Left")], [html.text("←")]),
-                html.text(" / "),
                 html.kbd([attribute.title("Right")], [html.text("→")]),
                 html.text(" or "),
                 html.kbd([], [html.text("A")]),
-                html.text(" / "),
                 html.kbd([], [html.text("D")]),
-                html.text(" to turn"),
+                html.text(" to turn."),
               ]),
-              html.div([], [html.text("Or hold the mouse or a finger down")]),
+              html.p([], [
+                html.text(
+                  "Or hold the mouse or a finger down where you want to go.",
+                ),
+              ]),
             ]),
-            html.div([attribute.class("panel")], [
-              html.button(
-                [
-                  attribute.class("btn btn--ghost"),
-                  event.on_click(LobbyMsg(ExitGame(model.player))),
-                ],
-                [html.text("Leave")],
-              ),
-            ]),
+            html.button(
+              [
+                attribute.class("btn btn--ghost"),
+                event.on_click(LobbyMsg(ExitGame(model.player))),
+              ],
+              [html.text("Leave game")],
+            ),
           ]),
         ]),
       ])
@@ -806,26 +789,37 @@ fn view_scoreboard(model: AppModel, lobby_info: LobbyInfo) -> Element(AppMsg) {
           Ok(p) -> #(p.name, Some(p.colour))
           Error(_) -> #("Left the room", None)
         }
-        let name = case id == model.player.id {
-          True -> name <> " (you)"
-          False -> name
-        }
-        html.div([attribute.class("score-row")], [
-          case colour {
-            Some(colour) -> head_icon(colour, size: 20)
-            None -> html.div([attribute.class("swatch")], [])
-          },
-          html.div([], [html.text(name)]),
-          html.div([attribute.style("font-weight", "800")], [
-            html.text(int.to_string(score)),
-          ]),
-        ])
+        html.li(
+          [
+            attribute.classes([
+              #("score-row", True),
+              #("score-row--me", id == model.player.id),
+            ]),
+          ],
+          [
+            case colour {
+              Some(colour) -> head_icon(colour, size: 18)
+              None -> html.span([attribute.class("swatch")], [])
+            },
+            html.span([attribute.class("score-name")], [
+              html.text(name),
+              case id == model.player.id {
+                True ->
+                  html.span([attribute.class("you")], [html.text(" (you)")])
+                False -> element.none()
+              },
+            ]),
+            html.span([attribute.class("score")], [
+              html.text(int.to_string(score)),
+            ]),
+          ],
+        )
       })
     None -> []
   }
-  html.div([attribute.class("panel scoreboard")], [
-    html.h3([], [html.text("Scoreboard")]),
-    ..rows
+  html.section([attribute.class("panel scoreboard")], [
+    html.h2([], [html.text("Scores")]),
+    html.ol([attribute.class("scores")], rows),
   ])
 }
 
