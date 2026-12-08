@@ -72,6 +72,8 @@ jobs:
     env:
       FLY_APP: glurve-fever
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # Fly keeps archived (and destroyed) machines in the list; they never run.
+      LIVE: '[.[] | select(.state != "archived" and .state != "destroyed")]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,7 +85,7 @@ jobs:
 
       - name: Check there is at most one machine
         run: |
-          count=$(flyctl machines list -a "$FLY_APP" --json | jq 'length')
+          count=$(flyctl machines list -a "$FLY_APP" --json | jq "$LIVE | length")
           if [ "$count" -gt 1 ]; then
             echo "::error::$FLY_APP has $count machines; in-memory lobbies need exactly one."
             exit 1
@@ -105,7 +107,7 @@ jobs:
               --retry-all-errors -o /dev/null "https://$FLY_APP.fly.dev$path"
             echo "ok $path"
           done
-          machines=$(flyctl machines list -a "$FLY_APP" --json)
+          machines=$(flyctl machines list -a "$FLY_APP" --json | jq "$LIVE")
           count=$(jq 'length' <<<"$machines")
           states=$(jq -r '[.[].state] | join(",")' <<<"$machines")
           echo "machines=$count states=$states"
