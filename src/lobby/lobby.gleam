@@ -307,7 +307,10 @@ pub fn player_not_ready(subject: Subject(LobbyMsg), player: Player) -> Nil {
   actor.send(subject, PlayerNotReady(player))
 }
 
-pub fn player_changing_colour(subject: Subject(LobbyMsg), player: Player) -> Nil {
+pub fn player_changing_colour(
+  subject: Subject(LobbyMsg),
+  player: Player,
+) -> Nil {
   actor.send(subject, PlayerChangingColour(player))
 }
 
