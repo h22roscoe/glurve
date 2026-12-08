@@ -77,7 +77,7 @@ docker run --rm -p 1234:1234 glurve
 - [ ] Join by code functionality
 - [ ] Private rooms
 - [ ] Think of ways to add tests
-- [ ] More diverse start positions
+- [x] More diverse start positions
 - [ ] Highlighting of player during countdown
 - [ ] Clean up of rooms that are >1 day old
 - [ ] (Longer term) Multiple rounds in a game

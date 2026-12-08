@@ -1,6 +1,7 @@
-import game/game_shared_message.{type GameSharedMsg}
+import game/game_server
 import gleam/erlang/process.{type Subject}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type Started}
 import gleam/result
 import gleam/set.{type Set}
@@ -35,7 +36,6 @@ pub type LobbyMsg {
   PlayerChangingColour(player: Player)
   PlayerPickedColour(player: Player, colour: colour.Colour)
   ExitGame(player: Player)
-  GetGameTopic(reply_with: Subject(Topic(GameSharedMsg)))
   GetLobbyInfo(reply_with: Subject(LobbyInfo))
   CloseLobby
 }
@@ -52,7 +52,8 @@ pub type LobbyInfo {
     mode: String,
     region: String,
     topic: Topic(AppSharedMsg(LobbyMsg)),
-    game_topic: Topic(GameSharedMsg),
+    /// The game being played, or the last one played.
+    game: Option(Subject(game_server.Message)),
   )
 }
 
@@ -71,7 +72,6 @@ pub fn start(
   region: String,
   topic: Topic(AppSharedMsg(LobbyMsg)),
 ) -> Started(Subject(LobbyMsg)) {
-  let assert Ok(game_topic) = glubsub.new_topic()
   let state =
     LobbyInfo(
       room_code(),
@@ -84,7 +84,7 @@ pub fn start(
       mode,
       region,
       topic,
-      game_topic,
+      None,
     )
   let assert Ok(actor) =
     actor.new(state)
@@ -154,6 +154,7 @@ fn handle_lobby_msg(
         LobbyInfo(..state, players: new_players, status: new_status)
       case is_host {
         True -> {
+          stop_game(state.game)
           let assert Ok(_) =
             glubsub.broadcast(state.topic, LobbySharedMsg(LobbyClosed))
           actor.stop()
@@ -184,8 +185,14 @@ fn handle_lobby_msg(
             glubsub.broadcast(state.topic, LobbySharedMsg(AllPlayersReady))
           let players_in_game =
             set.map(new_players, fn(p) { Player(..p, status: InGame) })
+          let game = start_game(state.game, players_in_game)
           let new_state =
-            LobbyInfo(..state, players: players_in_game, status: Playing)
+            LobbyInfo(
+              ..state,
+              players: players_in_game,
+              status: Playing,
+              game: game,
+            )
           actor.continue(new_state)
         }
         False -> {
@@ -273,16 +280,12 @@ fn handle_lobby_msg(
         )
       actor.continue(new_info)
     }
-    GetGameTopic(reply_with) -> {
-      let topic = state.game_topic
-      process.send(reply_with, topic)
-      actor.continue(state)
-    }
     GetLobbyInfo(reply_with) -> {
       process.send(reply_with, state)
       actor.continue(state)
     }
     CloseLobby -> {
+      stop_game(state.game)
       let assert Ok(_) =
         glubsub.broadcast(state.topic, LobbySharedMsg(LobbyClosed))
       actor.stop()
@@ -329,18 +332,32 @@ pub fn exit_game(subject: Subject(LobbyMsg), player: Player) -> Nil {
   actor.send(subject, ExitGame(player))
 }
 
-pub fn get_game_topic(
-  subject: Subject(LobbyMsg),
-) -> glubsub.Topic(GameSharedMsg) {
-  actor.call(subject, 1000, GetGameTopic)
-}
-
 pub fn get_lobby_info(subject: Subject(LobbyMsg)) -> LobbyInfo {
   actor.call(subject, 1000, GetLobbyInfo)
 }
 
 pub fn close_lobby(subject: Subject(LobbyMsg)) -> Nil {
   actor.send(subject, CloseLobby)
+}
+
+/// Replaces the last game, if any, with a new one for these players.
+fn start_game(
+  last_game: Option(Subject(game_server.Message)),
+  players: Set(Player),
+) -> Option(Subject(game_server.Message)) {
+  stop_game(last_game)
+  let players = players |> set.to_list |> list.map(fn(p) { #(p.id, p.colour) })
+  case game_server.start(players, game_server.default_settings()) {
+    Ok(game) -> Some(game)
+    Error(_) -> None
+  }
+}
+
+fn stop_game(game: Option(Subject(game_server.Message))) -> Nil {
+  case game {
+    Some(game) -> game_server.stop(game)
+    None -> Nil
+  }
 }
 
 /// The colours the other players in the lobby are using.
