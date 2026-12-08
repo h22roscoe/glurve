@@ -1,10 +1,19 @@
+![Glurve Fever: steer your curve, leave a trail and outlast everyone. A multiplayer game in your browser, written in Gleam.](docs/banner.png)
+
 # glurve
 
-## This is a Gleam implementation of [Curve Fever](https://en.wikipedia.org/wiki/Achtung,_die_Kurve!)
+A multiplayer take on [Curve Fever](https://en.wikipedia.org/wiki/Achtung,_die_Kurve!), written in [Gleam](https://gleam.run) with [Lustre](https://hexdocs.pm/lustre) server components. Make a room, send its name to friends, and steer your curve so you outlast everyone. You score a point each time someone else crashes, and the first to the target wins the match.
 
 Play it at [glurve-fever.fly.dev](https://glurve-fever.fly.dev).
 
-![Two players' trails curling across the board, ending in "You Win!"](docs/demo.gif)
+![A round in a two-player room: a countdown, pink and blue trails curling across the board until pink wins, then back to the room to see the scores before the next round](docs/demo.gif)
+
+<p>
+  <img src="docs/game-dark.png" width="49%" alt="A round in dark mode: pink and blue trails looping across the board, with the scores and controls beside it">
+  <img src="docs/room.png" width="49%" alt="The room between rounds: the scores so far, a bar counting down to the next round, and the Ready button">
+</p>
+
+The game runs on the server: one process per round steps the simulation and sends each player's screen a small update every frame, so everyone sees the same board.
 
 ## Development
 
@@ -32,7 +41,7 @@ npx playwright test
 ```sh
 RECORD_VIDEO=1 DEMO=1 npx playwright test demo
 # The host's view is saved as test-results/demo-host.webm; make a GIF with:
-ffmpeg -ss 0.8 -t 8.4 -i test-results/demo-host.webm \
+ffmpeg -ss 1.0 -t 11.6 -i test-results/demo-host.webm \
   -vf 'fps=12,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4' \
   ../docs/demo.gif
 ```
