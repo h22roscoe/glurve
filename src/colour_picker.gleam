@@ -9,6 +9,7 @@ import player/player
 
 pub fn colour_picker(
   open: Bool,
+  taken taken: set.Set(colour.Colour),
   on_click on_click: fn(colour.Colour) -> msg,
 ) -> element.Element(msg) {
   html.details(
@@ -33,7 +34,13 @@ pub fn colour_picker(
             [attribute.class("picker-swatch-grid")],
             colour.all()
               |> set.to_list()
-              |> list.map(fn(colour) { colour_swatch(colour, on_click(colour)) }),
+              |> list.map(fn(colour) {
+                colour_swatch(
+                  colour,
+                  set.contains(taken, colour),
+                  on_click(colour),
+                )
+              }),
           ),
         ],
       ),
@@ -41,13 +48,24 @@ pub fn colour_picker(
   )
 }
 
-fn colour_swatch(colour: colour.Colour, on_click: msg) -> element.Element(msg) {
+fn colour_swatch(
+  colour: colour.Colour,
+  taken: Bool,
+  on_click: msg,
+) -> element.Element(msg) {
   html.div([attribute.class("picker-swatch")], [
     html.button(
       [
         attribute.attribute("type", "button"),
-        attribute.attribute("aria-label", colour.to_string(colour)),
-        event.on_click(on_click),
+        attribute.attribute("aria-label", case taken {
+          True -> colour.to_string(colour) <> " (taken)"
+          False -> colour.to_string(colour)
+        }),
+        attribute.disabled(taken),
+        case taken {
+          True -> attribute.none()
+          False -> event.on_click(on_click)
+        },
       ],
       [
         html.svg(

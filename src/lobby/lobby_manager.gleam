@@ -128,8 +128,7 @@ pub fn list_lobbies(
 pub fn get_lobby(
   subject: Subject(LobbyManagerMsg),
   lobby_id: String,
-) -> Started(Subject(LobbyMsg)) {
-  let lobbies = list_lobbies(subject)
-  let assert Ok(lobby) = dict.get(lobbies, lobby_id)
-  lobby
+) -> Result(Started(Subject(LobbyMsg)), Nil) {
+  list_lobbies(subject)
+  |> dict.get(lobby_id)
 }

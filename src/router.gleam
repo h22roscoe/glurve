@@ -1,5 +1,6 @@
 import gleam/erlang/application
 import gleam/http
+import gleam/option.{None}
 import gluid
 import lustre/attribute
 import lustre/element
@@ -128,7 +129,8 @@ fn serve_runtime(req: Request) -> Response {
   let assert Ok(file_path) = application.priv_directory("lustre")
   let file_path = file_path <> "/static/lustre-server-component.min.mjs"
 
+  // Served inline: `wisp.file_download` would mark it as an attachment.
   wisp.ok()
   |> wisp.set_header("content-type", "application/javascript")
-  |> wisp.file_download(named: file_path, from: file_path)
+  |> wisp.set_body(wisp.File(path: file_path, offset: 0, limit: None))
 }
