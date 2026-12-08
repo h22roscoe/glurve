@@ -10,6 +10,7 @@
 With Nix, `nix develop path:.` gives a shell with Gleam, Erlang/OTP 27 and rebar3.
 
 ```sh
+gleam dev    # Run the game with hot reloading
 gleam run   # Run the game
 gleam test  # Run the tests
 ```

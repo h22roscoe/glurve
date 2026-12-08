@@ -17,7 +17,6 @@ import mist
 import player/player.{Player, Solid, Straight}
 import position
 import prng/seed.{type Seed}
-import radiate
 import router
 import shared_messages.{type AppSharedMsg}
 import wisp
@@ -26,18 +25,6 @@ import wisp/wisp_mist
 // MAIN ------------------------------------------------------------------------
 
 pub fn main() {
-  let env = envoy.get("ENV")
-  case env {
-    Ok("PROD") -> Nil
-    _ -> {
-      let _ =
-        radiate.new()
-        |> radiate.add_dir(".")
-        |> radiate.start()
-      Nil
-    }
-  }
-
   wisp.configure_logger()
 
   let assert Ok(topic) = glubsub.new_topic()
