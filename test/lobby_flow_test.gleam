@@ -28,8 +28,7 @@ fn player(id: String) -> lobby.Player {
 
 fn new_lobby() -> process.Subject(lobby.LobbyMsg) {
   let assert Ok(topic) = glubsub.new_topic()
-  let started =
-    lobby.start_with_timing("room", "a", 4, "", "", "", topic, fast())
+  let started = lobby.start_with_timing("room", "a", 4, topic, fast())
   let room = started.data
   lobby.join_lobby(room, player("a"), "room")
   lobby.join_lobby(room, player("b"), "room")
@@ -89,8 +88,7 @@ pub fn between_rounds_everyone_ready_starts_the_next_one_test() {
   let assert Ok(topic) = glubsub.new_topic()
   // A wait long enough that only readying up can start the next round.
   let timing = lobby.Timing(..fast(), between_rounds: 1000, tick_ms: 1000)
-  let started =
-    lobby.start_with_timing("room", "a", 4, "", "", "", topic, timing)
+  let started = lobby.start_with_timing("room", "a", 4, topic, timing)
   let room = started.data
   lobby.join_lobby(room, player("a"), "room")
   lobby.join_lobby(room, player("b"), "room")

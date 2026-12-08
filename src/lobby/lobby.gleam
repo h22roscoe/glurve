@@ -8,7 +8,6 @@ import gleam/otp/actor.{type Started}
 import gleam/result
 import gleam/set.{type Set}
 import glubsub.{type Topic}
-import gluid
 import player/colour
 import prng/random
 import rng
@@ -70,15 +69,11 @@ pub fn default_timing() -> Timing {
 
 pub type LobbyInfo {
   LobbyInfo(
-    code: String,
     name: String,
     players: Set(Player),
     max_players: Int,
     status: LobbyStatus,
     host_id: String,
-    map: String,
-    mode: String,
-    region: String,
     topic: Topic(AppSharedMsg(LobbyMsg)),
     /// This lobby's own subject, for the game to send events to.
     subject: Subject(LobbyMsg),
@@ -106,45 +101,26 @@ pub fn start(
   name: String,
   host_id: String,
   max_players: Int,
-  map: String,
-  mode: String,
-  region: String,
   topic: Topic(AppSharedMsg(LobbyMsg)),
 ) -> Started(Subject(LobbyMsg)) {
-  start_with_timing(
-    name,
-    host_id,
-    max_players,
-    map,
-    mode,
-    region,
-    topic,
-    default_timing(),
-  )
+  start_with_timing(name, host_id, max_players, topic, default_timing())
 }
 
 pub fn start_with_timing(
   name: String,
   host_id: String,
   max_players: Int,
-  map: String,
-  mode: String,
-  region: String,
   topic: Topic(AppSharedMsg(LobbyMsg)),
   timing: Timing,
 ) -> Started(Subject(LobbyMsg)) {
   let assert Ok(actor) =
     actor.new_with_initialiser(1000, fn(subject) {
       LobbyInfo(
-        code: room_code(),
         name:,
         players: set.new(),
         max_players:,
         status: Waiting,
         host_id:,
-        map:,
-        mode:,
-        region:,
         topic:,
         subject:,
         target: None,
@@ -563,8 +539,4 @@ pub fn free_colours(taken: Set(colour.Colour)) -> List(colour.Colour) {
 fn random_free_colour(taken: Set(colour.Colour)) -> colour.Colour {
   let assert [first, ..rest] = free_colours(taken)
   rng.sample(random.uniform(first, rest))
-}
-
-fn room_code() -> String {
-  gluid.guidv4()
 }

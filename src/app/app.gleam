@@ -7,7 +7,6 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type Started}
-import gleam/pair
 import gleam/result
 import gleam/set
 import gleam/string
@@ -20,8 +19,7 @@ import lobby/lobby.{
 }
 import lobby/lobby_manager.{
   type LobbyManagerMsg, CreateLobby, ListLobbies, RemoveLobby, SearchLobbies,
-  UpdateLobbyMap, UpdateLobbyMaxPlayers, UpdateLobbyMode, UpdateLobbyName,
-  UpdateLobbyRegion,
+  UpdateLobbyMaxPlayers, UpdateLobbyName,
 }
 import lustre.{type App}
 import lustre/attribute
@@ -74,9 +72,6 @@ pub type AppModel {
     lobby_search_input: Option(String),
     lobby_name_input: Option(String),
     lobby_max_players_input: Option(Int),
-    lobby_map_input: Option(String),
-    lobby_mode_input: Option(String),
-    lobby_region_input: Option(String),
     open_colour_picker: Bool,
   )
 }
@@ -171,9 +166,6 @@ fn init(args: StartArgs) -> #(AppModel, Effect(AppMsg)) {
       lobby_search_input: None,
       lobby_name_input: None,
       lobby_max_players_input: None,
-      lobby_map_input: None,
-      lobby_mode_input: None,
-      lobby_region_input: None,
       open_colour_picker: False,
     )
 
@@ -434,20 +426,12 @@ fn update_lobby_manager_msg(
 ) -> #(AppModel, Effect(AppMsg)) {
   let lobby_manager = model.lobby_manager
   case msg {
-    CreateLobby(name, host_id, max_players, map, mode, region) -> {
+    CreateLobby(name, host_id, max_players) -> {
       case name == "" {
         True -> #(model, effect.none())
         False -> #(
           AppModel(..model, pending_created_lobby: Some(name)),
-          create_lobby_effect(
-            lobby_manager,
-            name,
-            host_id,
-            max_players,
-            map,
-            mode,
-            region,
-          ),
+          create_lobby_effect(lobby_manager, name, host_id, max_players),
         )
       }
     }
@@ -458,18 +442,11 @@ fn update_lobby_manager_msg(
       let lobbies = lobby_manager.list_lobbies(lobby_manager.data)
       #(AppModel(..model, lobbies: lobbies), effect.none())
     }
-    SearchLobbies(search) -> {
-      let lobbies = lobby_manager.list_lobbies(lobby_manager.data)
-      #(
-        AppModel(
-          ..model,
-          lobbies: dict.filter(lobbies, fn(name, _lobby) {
-            name |> string.contains(search)
-          }),
-        ),
-        effect.none(),
-      )
-    }
+    // Filters the room list as you type.
+    SearchLobbies(search) -> #(
+      AppModel(..model, lobby_search_input: Some(search)),
+      effect.none(),
+    )
     UpdateLobbyName(name) -> {
       #(AppModel(..model, lobby_name_input: Some(name)), effect.none())
     }
@@ -479,15 +456,6 @@ fn update_lobby_manager_msg(
         effect.none(),
       )
     }
-    UpdateLobbyMap(map) -> {
-      #(AppModel(..model, lobby_map_input: Some(map)), effect.none())
-    }
-    UpdateLobbyMode(mode) -> {
-      #(AppModel(..model, lobby_mode_input: Some(mode)), effect.none())
-    }
-    UpdateLobbyRegion(region) -> {
-      #(AppModel(..model, lobby_region_input: Some(region)), effect.none())
-    }
   }
 }
 
@@ -496,20 +464,9 @@ fn create_lobby_effect(
   name: String,
   host_id: String,
   max_players: Int,
-  map: String,
-  mode: String,
-  region: String,
 ) {
   use _dispatch <- effect.from
-  lobby_manager.create_lobby(
-    lobby_manager.data,
-    name,
-    host_id,
-    max_players,
-    map,
-    mode,
-    region,
-  )
+  lobby_manager.create_lobby(lobby_manager.data, name, host_id, max_players)
 }
 
 fn remove_lobby_effect(
@@ -983,230 +940,133 @@ fn head_icon(colour: colour.Colour) -> Element(AppMsg) {
 }
 
 fn view_lobby_list(model: AppModel) -> Element(AppMsg) {
-  let lobbies_list = case dict.size(model.lobbies) {
-    0 -> [
-      html.div([attribute.class("empty-state")], [
-        html.div([attribute.class("empty-state-icon")], [html.text("🕳️")]),
-        html.div([attribute.class("empty-state-title")], [
-          html.text("No rooms found"),
-        ]),
-        html.div([attribute.class("empty-state-text")], [
-          html.text("Be the first to create a room!"),
-        ]),
-      ]),
-    ]
-    _ ->
-      {
-        use lobby_id, lobby <- dict.map_values(model.lobbies)
-        let lobby_state = lobby.get_lobby_info(lobby.data)
-        html.div([attribute.class("item")], [
-          html.div([], [
-            html.h3([], [
-              html.text(lobby_id),
-            ]),
-            html.div([attribute.class("meta")], [
-              html.text(
-                "Players: "
-                <> int.to_string(set.size(lobby_state.players))
-                <> "/"
-                <> int.to_string(lobby_state.max_players)
-                <> " • Status: "
-                <> lobby.status_to_string(lobby_state.status),
-              ),
-            ]),
-          ]),
-          html.div(
-            [
-              attribute.style("display", "flex"),
-              attribute.style("gap", "6px"),
-              attribute.style("align-items", "center"),
-            ],
-            [
-              html.span([attribute.class("pill")], [html.text("EU")]),
-              case model.current_lobby {
-                Some(lobby_info) if lobby_info.name == lobby_id ->
-                  html.span([attribute.class("pill")], [html.text("Joined")])
-                _ ->
-                  html.button(
-                    [
-                      attribute.class("btn"),
-                      event.on_click(
-                        LobbyMsg(JoinLobby(model.player, lobby_id)),
-                      ),
-                    ],
-                    [
-                      svg.svg(
-                        [
-                          attribute.class("lobby-button-icon"),
-                          attribute.attribute("viewBox", "0 0 640 640"),
-                          attribute.attribute("fill", "#ffaff3"),
-                        ],
-                        [
-                          svg.path([
-                            attribute.attribute(
-                              "d",
-                              "M409 337C418.4 327.6 418.4 312.4 409 303.1L265 159C258.1 152.1 247.8 150.1 238.8 153.8C229.8 157.5 224 166.3 224 176L224 256L112 256C85.5 256 64 277.5 64 304L64 336C64 362.5 85.5 384 112 384L224 384L224 464C224 473.7 229.8 482.5 238.8 486.2C247.8 489.9 258.1 487.9 265 481L409 337zM416 480C398.3 480 384 494.3 384 512C384 529.7 398.3 544 416 544L480 544C533 544 576 501 576 448L576 192C576 139 533 96 480 96L416 96C398.3 96 384 110.3 384 128C384 145.7 398.3 160 416 160L480 160C497.7 160 512 174.3 512 192L512 448C512 465.7 497.7 480 480 480L416 480z",
-                            ),
-                          ]),
-                        ],
-                      ),
-                      html.text("Join"),
-                    ],
-                  )
-              },
-            ],
-          ),
-        ])
-      }
-      |> dict.to_list
-      |> list.map(pair.second)
+  let search = model.lobby_search_input |> option.unwrap("")
+  let rooms =
+    model.lobbies
+    |> dict.to_list
+    |> list.filter(fn(entry) {
+      string.contains(string.lowercase(entry.0), string.lowercase(search))
+    })
+    |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+
+  let list_or_empty = case rooms, dict.is_empty(model.lobbies) {
+    [], True ->
+      empty_state(
+        "No rooms yet",
+        "Create one, then share its name with friends.",
+      )
+    [], False -> empty_state("No rooms match “" <> search <> "”", "")
+    rooms, _ ->
+      html.div(
+        [attribute.class("list"), attribute.attribute("aria-label", "Rooms")],
+        list.map(rooms, fn(entry) { view_room(model, entry.0, entry.1) }),
+      )
   }
 
-  html.div([attribute.class("panel room-list")], [
-    html.div(
-      [attribute.class("toolbar"), attribute.style("margin-bottom", "10px")],
-      [
-        html.input([
-          attribute.class("search"),
-          attribute.placeholder("Search rooms…"),
-          attribute.value(model.lobby_search_input |> option.unwrap("")),
-        ]),
-        html.button([attribute.class("btn btn--ghost")], [
-          html.text("Refresh"),
-        ]),
-      ],
-    ),
-    html.div(
-      [
-        attribute.class("list"),
-        attribute.attribute("aria-label", "Room list"),
-      ],
-      lobbies_list,
-    ),
+  html.section([attribute.class("panel room-list")], [
+    html.h2([], [html.text("Rooms")]),
+    html.input([
+      attribute.class("search"),
+      attribute.type_("search"),
+      attribute.placeholder("Search rooms…"),
+      attribute.attribute("aria-label", "Search rooms"),
+      attribute.value(search),
+      event.on_input(fn(search) { LobbyManagerMsg(SearchLobbies(search)) }),
+    ]),
+    list_or_empty,
+  ])
+}
+
+fn view_room(
+  model: AppModel,
+  name: String,
+  room: Started(Subject(LobbyMsg)),
+) -> Element(AppMsg) {
+  let info = lobby.get_lobby_info(room.data)
+  html.div([attribute.class("item")], [
+    html.div([], [
+      html.h3([], [html.text(name)]),
+      html.div([attribute.class("meta")], [
+        html.text(
+          "Players: "
+          <> int.to_string(set.size(info.players))
+          <> "/"
+          <> int.to_string(info.max_players)
+          <> " · "
+          <> lobby.status_to_string(info.status),
+        ),
+      ]),
+    ]),
+    case model.current_lobby {
+      Some(current) if current.name == name ->
+        html.span([attribute.class("pill pill--joined")], [html.text("Joined")])
+      _ ->
+        html.button(
+          [
+            attribute.class("btn"),
+            attribute.disabled(info.status != lobby.Waiting),
+            event.on_click(LobbyMsg(JoinLobby(model.player, name))),
+          ],
+          [html.text("Join")],
+        )
+    },
+  ])
+}
+
+fn empty_state(title: String, text: String) -> Element(AppMsg) {
+  html.div([attribute.class("empty-state")], [
+    html.div([attribute.class("empty-state-title")], [html.text(title)]),
+    case text {
+      "" -> element.none()
+      text -> html.div([attribute.class("empty-state-text")], [html.text(text)])
+    },
   ])
 }
 
 fn view_create_join_form(model: AppModel) -> Element(AppMsg) {
-  html.div([attribute.class("panel room-form")], [
-    // Room name row
-    html.div(
-      [
-        attribute.class("row"),
-        attribute.style("grid-template-columns", "1fr"),
-      ],
-      [
-        html.div([attribute.class("field")], [
-          html.label([attribute.for("room-name")], [html.text("Room name")]),
-          html.input([
-            attribute.id("room-name"),
-            attribute.placeholder("e.g., Harry's Room"),
-            attribute.type_("text"),
-            attribute.required(True),
-            attribute.value(model.lobby_name_input |> option.unwrap("")),
-            event.on_input(update_lobby_name),
-          ]),
-        ]),
-      ],
-    ),
-    // Region and Mode row
-    html.div([attribute.class("row"), attribute.style("margin-top", "8px")], [
-      html.div([attribute.class("field")], [
-        html.label([attribute.for("region")], [html.text("Region")]),
-        html.select([attribute.id("region")], [
-          html.option([], "EU"),
-          html.option([], "US"),
-          html.option([], "AS"),
-        ]),
-      ]),
-      html.div([attribute.class("field")], [
-        html.label([attribute.for("mode")], [html.text("Mode")]),
-        html.select([attribute.id("mode")], [
-          html.option([], "Points"),
-          html.option([], "Last Stand"),
-        ]),
+  let name = model.lobby_name_input |> option.unwrap("") |> string.trim
+  let max_players = model.lobby_max_players_input |> option.unwrap(4)
+  html.section([attribute.class("panel room-form")], [
+    html.h2([], [html.text("Create a room")]),
+    html.div([attribute.class("field")], [
+      html.label([attribute.for("room-name")], [html.text("Room name")]),
+      html.input([
+        attribute.id("room-name"),
+        attribute.placeholder("e.g. Friday night"),
+        attribute.type_("text"),
+        attribute.required(True),
+        attribute.value(model.lobby_name_input |> option.unwrap("")),
+        event.on_input(update_lobby_name),
       ]),
     ]),
-    // Max players and Map row
-    html.div([attribute.class("row"), attribute.style("margin-top", "8px")], [
-      html.div([attribute.class("field")], [
-        html.label([attribute.for("max")], [html.text("Max players")]),
-        html.select(
-          [attribute.id("max"), event.on_change(update_lobby_max_players)],
-          [
-            html.option(
-              [
-                attribute.selected(
-                  model.lobby_max_players_input |> option.unwrap(4) == 4,
-                ),
-              ],
-              "4",
-            ),
-            html.option(
-              [
-                attribute.selected(
-                  model.lobby_max_players_input |> option.unwrap(4) == 6,
-                ),
-              ],
-              "6",
-            ),
-            html.option(
-              [
-                attribute.selected(
-                  model.lobby_max_players_input |> option.unwrap(4) == 8,
-                ),
-              ],
-              "8",
-            ),
-          ],
-        ),
-      ]),
-      html.div([attribute.class("field")], [
-        html.label([attribute.for("map")], [html.text("Map")]),
-        html.select([attribute.id("map")], [
-          html.option([], "Classic"),
-          html.option([], "Tight"),
-          html.option([], "Wide"),
-        ]),
-      ]),
+    html.div([attribute.class("field")], [
+      html.label([attribute.for("max")], [html.text("Max players")]),
+      html.select(
+        [attribute.id("max"), event.on_change(update_lobby_max_players)],
+        list.map([2, 3, 4, 6, 8], fn(n) {
+          html.option(
+            [
+              attribute.value(int.to_string(n)),
+              attribute.selected(n == max_players),
+            ],
+            int.to_string(n),
+          )
+        }),
+      ),
     ]),
-    // Toolbar row
-    html.div(
+    html.button(
       [
-        attribute.class("toolbar"),
-        attribute.style("margin-top", "12px"),
-        attribute.style("justify-content", "flex-end"),
+        attribute.class("btn btn--primary"),
+        attribute.disabled(name == ""),
+        case name {
+          "" -> attribute.none()
+          name ->
+            event.on_click(
+              LobbyManagerMsg(CreateLobby(name, model.player.id, max_players)),
+            )
+        },
       ],
-      [
-        html.button([attribute.class("btn"), attribute.class("btn--ghost")], [
-          html.text("Join by Code"),
-        ]),
-        html.button(
-          [
-            attribute.class("btn"),
-            case model.lobby_name_input {
-              Some(name) if name != "" -> attribute.disabled(False)
-              Some(_) -> attribute.disabled(True)
-              None -> attribute.disabled(True)
-            },
-            case model.lobby_name_input {
-              Some(name) if name != "" ->
-                event.on_click(
-                  LobbyManagerMsg(CreateLobby(
-                    name,
-                    model.player.id,
-                    model.lobby_max_players_input |> option.unwrap(4),
-                    model.lobby_map_input |> option.unwrap(""),
-                    model.lobby_mode_input |> option.unwrap(""),
-                    model.lobby_region_input |> option.unwrap(""),
-                  )),
-                )
-              Some(_) -> attribute.none()
-              None -> attribute.none()
-            },
-          ],
-          [html.text("Create Room")],
-        ),
-      ],
+      [html.text("Create Room")],
     ),
   ])
 }
@@ -1389,16 +1249,6 @@ fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
               ),
             ]),
           ]),
-          case we_are_host {
-            True ->
-              html.button(
-                [attribute.class("btn"), attribute.class("btn--ghost")],
-                [
-                  html.text("Kick"),
-                ],
-              )
-            False -> element.none()
-          },
           case is_us {
             True ->
               html.div([attribute.class("player-actions")], [
@@ -1428,22 +1278,7 @@ fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
       let player_list = [host_elem, ..other_players_list]
 
       element.fragment([
-        html.div(
-          [
-            attribute.style("display", "flex"),
-            attribute.style("align-items", "center"),
-            attribute.style("justify-content", "space-between"),
-            attribute.style("margin-bottom", "8px"),
-          ],
-          [
-            html.div([attribute.style("font-weight", "800")], [
-              html.text("Room: " <> lobby_info.name),
-            ]),
-            html.div([attribute.class("pill")], [
-              html.text("Room Code: " <> lobby_info.code),
-            ]),
-          ],
-        ),
+        html.h2([], [html.text(lobby_info.name)]),
         html.div([attribute.class("players")], player_list),
         view_match_settings(lobby_info, we_are_host, model.player),
         view_match_progress(model, lobby_info),

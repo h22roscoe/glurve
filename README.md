@@ -71,7 +71,7 @@ docker run --rm -p 1234:1234 glurve
 - [x] Player status should be in game while in game
 - [x] Deploy somewhere
 - [ ] Colorful tail circles improved
-- [ ] Room search
+- [x] Room search
 - [ ] Host can kick players
 - [ ] (Longer term) Regional rooms
 - [ ] Join by code functionality
