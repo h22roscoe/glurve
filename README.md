@@ -2,37 +2,32 @@
 
 ## This is a Gleam implementation of [Curve Fever](https://en.wikipedia.org/wiki/Achtung,_die_Kurve!)
 
-[![Package Version](https://img.shields.io/hexpm/v/glurve)](https://hex.pm/packages/glurve)
-[![Hex Docs](https://img.shields.io/badge/hex-docs-ffaff3)](https://hexdocs.pm/glurve/)
-
 ## Development
 
 With Nix, `nix develop path:.` gives a shell with Gleam, Erlang/OTP 27 and rebar3.
 
 ```sh
-gleam dev    # Run the game with hot reloading
+gleam dev   # Run the game with hot reloading
 gleam run   # Run the game
 gleam test  # Run the tests
 ```
 
 ## Deployment
 
-For now I am roughly following [this guide](https://gleam.run/deployment/fly/) except I am using [nixpacks](https://nixpacks.com/docs/providers/gleam) to build a docker image
-
-I needed to update the way nixpacks installs a gleam version which I did in [this PR](https://github.com/railwayapp/nixpacks/pull/1352) so for now locally from that fork I run:
+It runs on [Fly.io](https://fly.io) as the `glurve-fever` app. The `Dockerfile` follows [Gleam's Fly guide](https://gleam.run/deployment/fly/): the official Gleam image builds an Erlang shipment, which runs on a slim Erlang image.
 
 ```sh
-cargo run -- build ../glurve --name glurve --out ../glurve
+fly deploy --ha=false
 ```
-which should become just:
+
+Lobbies and games are held in the server's memory, so the app must run on **exactly one machine**. That's what `--ha=false` is for: with two machines, players on different machines couldn't see each other's lobbies. A deploy restarts the server, which ends any games in progress.
+
+To try the production image locally:
+
 ```sh
-nixpacks build . --name glurve
+docker build -t glurve .
+docker run --rm -p 1234:1234 glurve
 ```
-and deploying is currently:
-```sh
-flyctl deploy --dockerfile .nixpacks/Dockerfile
-```
-but specifying the Dockerfile location might be superfluous after the PR is in since I will put it at the top level instead.
 
 ## Features needed
 - [x] Join lobby when you create it
