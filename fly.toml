@@ -7,8 +7,11 @@ app = 'glurve-fever'
 primary_region = 'lhr'
 
 [build]
-  dockerfile = '.nixpacks/Dockerfile'
+  dockerfile = 'Dockerfile'
 
+# Lobbies and games live in the server's memory, so run exactly one machine:
+# deploy with `fly deploy --ha=false`. With two, players on different machines
+# couldn't see each other's lobbies.
 [http_service]
   internal_port = 1234
   force_https = true
