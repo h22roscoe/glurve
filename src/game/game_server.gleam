@@ -1,13 +1,16 @@
-//// One game, run by one process for everyone in a lobby.
+//// One round of a match, run by one process for everyone in a lobby.
 ////
-//// Each player's screen joins the game and is sent a snapshot of everything
-//// so far, then a small update every frame: where the heads are and how the
-//// trails changed. Turns go to this process, so every player sees the same
-//// game.
+//// Each player's screen joins the round and is sent a snapshot of it so far,
+//// then a small update every frame: where the heads are and how the trails
+//// changed. Turns go to this process, so every player sees the same game.
+//// Players score as others crash. When the round is over, its result stays on
+//// the board for a moment, then the lobby is told and the process stops.
 
-import game/simulation.{type Simulation, type Snake}
+import game/match.{type Match}
+import game/simulation.{type Gaps, type Simulation, type Snake}
 import game/time
 import game/trail
+import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/int
 import gleam/list
@@ -19,15 +22,17 @@ import rng
 
 pub type Settings {
   Settings(
-    /// The countdown starts here and goes down by one every `countdown_ms`.
+    /// Each round's countdown starts here and goes down by one every
+    /// `countdown_ms`.
     countdown_from: Int,
     countdown_ms: Int,
     /// Updates are sent every `frame_ms`, each after `steps_per_frame` steps
     /// of the simulation.
     frame_ms: Int,
     steps_per_frame: Int,
-    /// How long a finished game waits to be replaced before stopping itself.
-    linger_ms: Int,
+    /// How long the result of a round, and of the match, stays on the board.
+    round_over_ms: Int,
+    match_over_ms: Int,
   )
 }
 
@@ -39,15 +44,22 @@ pub fn default_settings() -> Settings {
     countdown_ms: 1000,
     frame_ms: 20,
     steps_per_frame: 2,
-    linger_ms: 10 * 60 * 1000,
+    round_over_ms: 2000,
+    match_over_ms: 3000,
   )
+}
+
+pub type Player {
+  Player(id: String, name: String, colour: Colour)
 }
 
 pub type Phase {
   Countdown(Int)
   Playing
-  /// The winner, if there is one.
-  Ended(Option(String))
+  /// The round's winner, if there is one.
+  RoundOver(Option(String))
+  /// The match's winner, if there is one.
+  MatchOver(Option(String))
 }
 
 pub type Head {
@@ -55,10 +67,31 @@ pub type Head {
 }
 
 pub type Update {
-  /// Everything so far. Sent once, when a screen joins.
-  Snapshot(phase: Phase, size: Int, snakes: List(Snake))
+  /// The whole round so far. Sent when a screen joins.
+  Snapshot(
+    phase: Phase,
+    match: Match,
+    names: Dict(String, String),
+    size: Int,
+    snakes: List(Snake),
+  )
   /// What changed since the last update.
-  Frame(phase: Phase, heads: List(Head), changes: List(#(String, trail.Change)))
+  Frame(
+    phase: Phase,
+    match: Match,
+    heads: List(Head),
+    changes: List(#(String, trail.Change)),
+  )
+}
+
+/// What the lobby is told about the round.
+pub type Event {
+  /// Someone crashed and the others scored.
+  ScoresChanged(Match)
+  /// The round is over and its result has been shown, and the game has
+  /// stopped. The match is over too if someone has won it, or if there was
+  /// only one player.
+  RoundFinished(match: Match, match_over: Bool)
 }
 
 pub type Message {
@@ -75,6 +108,9 @@ type State {
   State(
     self: Subject(Message),
     settings: Settings,
+    players: List(Player),
+    on_event: fn(Event) -> Nil,
+    match: Match,
     simulation: Simulation,
     phase: Phase,
     subscribers: List(#(Pid, Subject(Update))),
@@ -83,14 +119,16 @@ type State {
   )
 }
 
-/// Starts a game for these players. The game isn't linked to the caller, so
-/// a crash in one game can't take down the lobby that started it.
+/// Starts the match's current round for these players, on a fresh board.
+/// `on_event` is called from the game's process. The game isn't linked to the
+/// caller, so a crash in one game can't take down the lobby that started it.
 pub fn start(
-  players: List(#(String, Colour)),
+  players: List(Player),
+  match: Match,
+  gaps: Gaps,
   settings: Settings,
+  on_event: fn(Event) -> Nil,
 ) -> Result(Subject(Message), actor.StartError) {
-  let simulation =
-    simulation.new(players, simulation.NormalGaps, rng.random_seed())
   let started =
     actor.new_with_initialiser(1000, fn(self) {
       let selector =
@@ -106,19 +144,15 @@ pub fn start(
         State(
           self:,
           settings:,
-          simulation:,
+          players:,
+          on_event:,
+          match:,
+          simulation: new_board(players, gaps),
           phase: Countdown(settings.countdown_from),
           subscribers: [],
           next_frame_at: 0,
         )
-      let state = case settings.countdown_from <= 0 {
-        True -> start_playing(state)
-        False -> {
-          process.send_after(self, settings.countdown_ms, Advance)
-          state
-        }
-      }
-      actor.initialised(state)
+      actor.initialised(start_countdown(state))
       |> actor.selecting(selector)
       |> actor.returning(self)
       |> Ok
@@ -163,14 +197,7 @@ fn handle_message(
         }
         Error(_) -> state.subscribers
       }
-      process.send(
-        subscriber,
-        Snapshot(
-          phase: state.phase,
-          size: state.simulation.size,
-          snakes: simulation.snakes(state.simulation),
-        ),
-      )
+      process.send(subscriber, snapshot(state))
       actor.continue(State(..state, subscribers:))
     }
 
@@ -194,12 +221,41 @@ fn handle_message(
         ),
       )
 
-    Advance -> actor.continue(advance(state))
+    Advance ->
+      case state.phase {
+        RoundOver(_) -> {
+          state.on_event(RoundFinished(state.match, match_over: False))
+          actor.stop()
+        }
+        MatchOver(_) -> {
+          state.on_event(RoundFinished(state.match, match_over: True))
+          actor.stop()
+        }
+        _ -> actor.continue(advance(state))
+      }
 
     Stop -> actor.stop()
 
     Ignore -> actor.continue(state)
   }
+}
+
+fn new_board(players: List(Player), gaps: Gaps) -> Simulation {
+  players
+  |> list.map(fn(p) { #(p.id, p.colour) })
+  |> simulation.new(gaps, rng.random_seed())
+}
+
+fn snapshot(state: State) -> Update {
+  Snapshot(
+    phase: state.phase,
+    match: state.match,
+    names: state.players
+      |> list.map(fn(p) { #(p.id, p.name) })
+      |> dict.from_list,
+    size: state.simulation.size,
+    snakes: simulation.snakes(state.simulation),
+  )
 }
 
 fn advance(state: State) -> State {
@@ -212,7 +268,17 @@ fn advance(state: State) -> State {
       state
     }
     Playing -> play_frame(state)
-    Ended(_) -> state
+    RoundOver(_) | MatchOver(_) -> state
+  }
+}
+
+fn start_countdown(state: State) -> State {
+  case state.settings.countdown_from <= 0 {
+    True -> start_playing(state)
+    False -> {
+      process.send_after(state.self, state.settings.countdown_ms, Advance)
+      state
+    }
   }
 }
 
@@ -223,34 +289,61 @@ fn start_playing(state: State) -> State {
 }
 
 fn play_frame(state: State) -> State {
-  let #(simulation, changes) =
-    steps(state.simulation, state.settings.steps_per_frame, [])
+  let #(simulation, match, changes) =
+    steps(state.simulation, state.match, state.settings.steps_per_frame, [])
   let phase = case simulation.result(simulation) {
-    Some(winner) -> Ended(winner)
     None -> Playing
+    Some(round_winner) ->
+      case match.winner(match), list.length(state.players) <= 1 {
+        Some(match_winner), _ -> MatchOver(Some(match_winner))
+        // Alone, there is nothing to score: the match is one round.
+        None, True -> MatchOver(None)
+        None, False -> RoundOver(round_winner)
+      }
   }
-  let state = State(..state, simulation:, phase:)
+  let scored = match.scores != state.match.scores
+  let state = State(..state, simulation:, match:, phase:)
   broadcast(state, changes)
   case phase {
-    Ended(_) -> {
-      process.send_after(state.self, state.settings.linger_ms, Stop)
+    Playing -> {
+      case scored {
+        True -> state.on_event(ScoresChanged(match))
+        False -> Nil
+      }
+      schedule_frame(state)
+    }
+    RoundOver(_) -> {
+      state.on_event(ScoresChanged(match))
+      process.send_after(state.self, state.settings.round_over_ms, Advance)
       state
     }
-    _ -> schedule_frame(state)
+    MatchOver(_) -> {
+      state.on_event(ScoresChanged(match))
+      process.send_after(state.self, state.settings.match_over_ms, Advance)
+      state
+    }
+    Countdown(_) -> state
   }
 }
 
-/// Runs up to `n` steps, stopping early if the game ends.
+/// Runs up to `n` steps, stopping early if the round ends, and scores any
+/// crashes.
 fn steps(
   sim: Simulation,
+  match: Match,
   n: Int,
   changes: List(List(#(String, trail.Change))),
-) -> #(Simulation, List(#(String, trail.Change))) {
+) -> #(Simulation, Match, List(#(String, trail.Change))) {
   case n <= 0 || simulation.result(sim) != None {
-    True -> #(sim, changes |> list.reverse |> list.flatten)
+    True -> #(sim, match, changes |> list.reverse |> list.flatten)
     False -> {
+      let alive_before = simulation.alive(sim)
       let #(sim, step_changes) = simulation.step(sim)
-      steps(sim, n - 1, [step_changes, ..changes])
+      let alive = simulation.alive(sim)
+      let crashed =
+        list.filter(alive_before, fn(id) { !list.contains(alive, id) })
+      let match = match.award(match, crashed, alive)
+      steps(sim, match, n - 1, [step_changes, ..changes])
     }
   }
 }
@@ -270,6 +363,6 @@ fn broadcast(state: State, changes: List(#(String, trail.Change))) -> Nil {
     |> list.map(fn(s) {
       Head(id: s.id, x: s.x, y: s.y, angle: s.angle, alive: s.alive)
     })
-  let frame = Frame(phase: state.phase, heads:, changes:)
+  let frame = Frame(phase: state.phase, match: state.match, heads:, changes:)
   list.each(state.subscribers, fn(s) { process.send(s.1, frame) })
 }

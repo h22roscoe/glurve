@@ -41,7 +41,7 @@ test("demo game", async ({ browser }) => {
   }
   await host.waitForTimeout(3_200);
   await Promise.all([weave(host, "ArrowLeft", 10_000), weave(guest, "ArrowRight", 10_000)]);
-  await expect(host.locator("#game-svg text", { hasText: /You Win!|Game Over/ }))
+  await expect(host.locator("#game-svg text", { hasText: /wins round|win round|Nobody wins/ }))
     .toBeVisible({ timeout: 60_000 });
   await host.waitForTimeout(1_500);
   for (const page of [host, guest]) await page.context().close();

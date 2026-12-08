@@ -1,4 +1,6 @@
 import colour_picker
+import game/match
+import game/simulation
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -12,9 +14,9 @@ import gleam/string
 import gleam/uri
 import glubsub.{type Topic}
 import lobby/lobby.{
-  type LobbyInfo, type LobbyMsg, CloseLobby, ExitGame, GetLobbyInfo, JoinLobby,
-  LeaveLobby, LobbyInfo, PlayerChangingColour, PlayerNotReady,
-  PlayerPickedColour, PlayerReady,
+  type LobbyInfo, type LobbyMsg, CloseLobby, ExitGame, GameEvent, GetLobbyInfo,
+  JoinLobby, LeaveLobby, LobbyInfo, PlayerChangingColour, PlayerNotReady,
+  PlayerPickedColour, PlayerReady, SetMatchSettings, Tick,
 }
 import lobby/lobby_manager.{
   type LobbyManagerMsg, CreateLobby, ListLobbies, RemoveLobby, SearchLobbies,
@@ -34,8 +36,8 @@ import player/colour
 import player/player
 import shared_messages.{
   type AppSharedMsg, type LobbyManagerSharedMsg, type LobbySharedMsg,
-  AllPlayersReady, LobbyClosed, LobbyCreated, LobbyJoined, LobbyLeft,
-  LobbyManagerSharedMsg, LobbyRemoved, LobbySharedMsg, PlayerBecameNotReady,
+  LobbyClosed, LobbyCreated, LobbyJoined, LobbyLeft, LobbyManagerSharedMsg,
+  LobbyRemoved, LobbySharedMsg, LobbyUpdated, PlayerBecameNotReady,
   PlayerBecameReady, PlayerExitedGame, PlayerHasPickedColour,
   PlayerIsChangingColour,
 }
@@ -110,6 +112,9 @@ fn init(args: StartArgs) -> #(AppModel, Effect(AppMsg)) {
         |> set.to_list()
         |> list.find(fn(p) { p.id == args.user_id })
       case player {
+        // Mid-round: go back into the game rather than leaving it.
+        Ok(player) if info.game != None && player.status == lobby.InGame ->
+          Ok(#(player, info))
         Ok(player) -> {
           // Ensure current user is not ready on init and tell the other players with
           // the effect to unready them, our own user may not be subscribed yet
@@ -149,9 +154,14 @@ fn init(args: StartArgs) -> #(AppModel, Effect(AppMsg)) {
     Error(_) -> None
   }
 
+  let state = case info {
+    Some(info) -> state_for(info, player.id)
+    None -> InLobby
+  }
+
   let model =
     AppModel(
-      state: InLobby,
+      state:,
       player: player,
       lobbies: lobbies,
       current_lobby: info,
@@ -168,6 +178,10 @@ fn init(args: StartArgs) -> #(AppModel, Effect(AppMsg)) {
     )
 
   case info {
+    Some(_) if state == InGame -> #(
+      model,
+      subscribe(args.topic, RecievedAppSharedMsg),
+    )
     Some(lobby_info) -> {
       #(
         model,
@@ -263,6 +277,19 @@ fn update_lobby_shared_msg(
         LobbyJoined(_, _) -> {
           #(model, effect.none())
         }
+        LobbyUpdated(lobby_id) if lobby_id == lobby_info.name -> {
+          let assert Ok(lobby) = dict.get(model.lobbies, lobby_id)
+          let lobby_info = lobby.get_lobby_info(lobby.data)
+          #(
+            AppModel(
+              ..model,
+              current_lobby: Some(lobby_info),
+              state: state_for(lobby_info, model.player.id),
+            ),
+            effect.none(),
+          )
+        }
+        LobbyUpdated(_) -> #(model, effect.none())
         LobbyLeft(player_id) -> {
           case player_id == model.player.id {
             True -> #(
@@ -369,23 +396,7 @@ fn update_lobby_shared_msg(
             )
           #(AppModel(..model, current_lobby: Some(lobby_info)), effect.none())
         }
-        AllPlayersReady -> {
-          let players_in_game =
-            set.map(lobby_info.players, fn(p) {
-              lobby.Player(..p, status: lobby.InGame)
-            })
-          let lobby_info =
-            LobbyInfo(
-              ..lobby_info,
-              status: lobby.Playing,
-              players: players_in_game,
-            )
-          #(
-            AppModel(..model, current_lobby: Some(lobby_info), state: InGame),
-            effect.none(),
-          )
-        }
-        LobbyClosed -> {
+        LobbyClosed(lobby_id) if lobby_id == lobby_info.name -> {
           let lobbies = dict.delete(model.lobbies, lobby_info.name)
           #(
             AppModel(
@@ -397,8 +408,23 @@ fn update_lobby_shared_msg(
             effect.none(),
           )
         }
+        LobbyClosed(_) -> #(model, effect.none())
       }
     }
+  }
+}
+
+/// In the game while the lobby is playing a round we're in, otherwise in the
+/// lobby: before a match, between its rounds and after it. Someone who left
+/// the round is not ready, so stays in the lobby.
+fn state_for(lobby_info: LobbyInfo, player_id: String) -> AppState {
+  let in_round =
+    lobby_info.players
+    |> set.to_list
+    |> list.any(fn(p) { p.id == player_id && p.status == lobby.InGame })
+  case lobby_info.game != None && in_round {
+    True -> InGame
+    False -> InLobby
   }
 }
 
@@ -585,6 +611,16 @@ fn update_lobby_msg(
     GetLobbyInfo(_) -> {
       #(model, effect.none())
     }
+    SetMatchSettings(player, target, gaps) -> {
+      case model.current_lobby {
+        Some(lobby_info) -> #(model, {
+          use _dispatch <- effect.from
+          lobby.set_match_settings(lobby_info.subject, player, target, gaps)
+        })
+        None -> #(model, effect.none())
+      }
+    }
+    GameEvent(_) | Tick(_) -> #(model, effect.none())
     CloseLobby -> {
       case model.current_lobby {
         Some(lobby_info) -> {
@@ -715,10 +751,18 @@ fn view_game(model: AppModel) -> Element(AppMsg) {
       html.div([attribute.class("container")], [
         html.div([attribute.id("game"), attribute.class("screen")], [
           html.div([attribute.class("hud")], [
-            html.div([attribute.class("stat")], [html.text("Round 1/5")]),
-            html.div([attribute.class("stat")], [html.text("Speed x1.0")]),
-            html.div([attribute.class("stat")], [html.text("Gaps: On")]),
-            html.div([attribute.class("stat")], [html.text("Ping: 24ms")]),
+            html.div([attribute.class("stat")], [
+              html.text(case lobby_info.match {
+                Some(match) -> "Round " <> int.to_string(match.round)
+                None -> "Round 1"
+              }),
+            ]),
+            html.div([attribute.class("stat")], [
+              html.text("First to " <> int.to_string(lobby.target(lobby_info))),
+            ]),
+            html.div([attribute.class("stat")], [
+              html.text("Gaps: " <> simulation.gaps_to_string(lobby_info.gaps)),
+            ]),
           ]),
           html.div([attribute.class("board")], [
             html.div([attribute.class("playfield")], [
@@ -747,110 +791,35 @@ fn view_game(model: AppModel) -> Element(AppMsg) {
             ]),
           ]),
           html.aside([attribute.class("sidebar")], [
-            html.div([attribute.class("panel scoreboard")], [
-              html.h3([], [html.text("Scoreboard")]),
-              html.div([attribute.class("score-row")], [
-                html.div(
-                  [
-                    attribute.class("swatch"),
-                    attribute.style("background", "#6be675"),
-                  ],
-                  [],
-                ),
-                html.div([], [html.text("Harry")]),
-                html.div([attribute.style("font-weight", "800")], [
-                  html.text("12"),
-                ]),
+            view_scoreboard(model, lobby_info),
+            html.div([attribute.class("panel")], [
+              html.div(
+                [
+                  attribute.style("font-weight", "800"),
+                  attribute.style("margin-bottom", "8px"),
+                ],
+                [html.text("Controls")],
+              ),
+              html.div([attribute.style("margin-bottom", "6px")], [
+                html.kbd([attribute.title("Left")], [html.text("←")]),
+                html.text(" / "),
+                html.kbd([attribute.title("Right")], [html.text("→")]),
+                html.text(" or "),
+                html.kbd([], [html.text("A")]),
+                html.text(" / "),
+                html.kbd([], [html.text("D")]),
+                html.text(" to turn"),
               ]),
-              html.div([attribute.class("score-row")], [
-                html.div(
-                  [
-                    attribute.class("swatch"),
-                    attribute.style("background", "#58b3ff"),
-                  ],
-                  [],
-                ),
-                html.div([], [html.text("Ada")]),
-                html.div([attribute.style("font-weight", "800")], [
-                  html.text("9"),
-                ]),
-              ]),
-              html.div([attribute.class("score-row")], [
-                html.div(
-                  [
-                    attribute.class("swatch"),
-                    attribute.style("background", "#b48bff"),
-                  ],
-                  [],
-                ),
-                html.div([], [html.text("Lin")]),
-                html.div([attribute.style("font-weight", "800")], [
-                  html.text("5"),
-                ]),
-              ]),
+              html.div([], [html.text("Or hold the mouse or a finger down")]),
             ]),
             html.div([attribute.class("panel")], [
-              html.h3([], [html.text("Match Options")]),
-              html.div(
+              html.button(
                 [
-                  attribute.class("item"),
-                  attribute.style("margin-bottom", "8px"),
+                  attribute.class("btn btn--ghost"),
+                  event.on_click(LobbyMsg(ExitGame(model.player))),
                 ],
-                [
-                  html.div([], [html.text("Target Points")]),
-                  html.div(
-                    [
-                      attribute.class("pill"),
-                      attribute.style("color", "#ffaff3"),
-                    ],
-                    [html.text("20")],
-                  ),
-                ],
+                [html.text("Leave")],
               ),
-              html.div(
-                [
-                  attribute.class("item"),
-                  attribute.style("margin-bottom", "8px"),
-                ],
-                [
-                  html.div([], [html.text("Gap Frequency")]),
-                  html.div(
-                    [
-                      attribute.class("pill"),
-                      attribute.style("color", "#ffaff3"),
-                    ],
-                    [html.text("MED")],
-                  ),
-                ],
-              ),
-              html.div([attribute.class("panel")], [
-                html.div(
-                  [
-                    attribute.style("font-weight", "800"),
-                    attribute.style("margin-bottom", "8px"),
-                  ],
-                  [html.text("Controls")],
-                ),
-                html.div([attribute.style("margin-bottom", "6px")], [
-                  html.kbd([attribute.title("Left")], [html.text("←")]),
-                  html.text(" / "),
-                  html.kbd([attribute.title("Right")], [html.text("→")]),
-                  html.text(" Turn"),
-                ]),
-                html.div([], [
-                  html.kbd([attribute.title("Pause")], [html.text("p")]),
-                  html.text(" Pause"),
-                ]),
-              ]),
-              html.div([attribute.class("panel")], [
-                html.button(
-                  [
-                    attribute.class("btn btn--ghost"),
-                    event.on_click(LobbyMsg(ExitGame(model.player))),
-                  ],
-                  [html.text("Leave")],
-                ),
-              ]),
             ]),
           ]),
         ]),
@@ -858,6 +827,159 @@ fn view_game(model: AppModel) -> Element(AppMsg) {
     None ->
       html.div([attribute.class("game-empty")], [html.text("No game selected.")])
   }
+}
+
+fn view_scoreboard(model: AppModel, lobby_info: LobbyInfo) -> Element(AppMsg) {
+  let players =
+    lobby_info.players
+    |> set.to_list
+    |> list.map(fn(p) { #(p.id, p) })
+    |> dict.from_list
+  let rows = case lobby_info.match {
+    Some(match) ->
+      match.standings(match)
+      |> list.map(fn(entry) {
+        let #(id, score) = entry
+        let #(name, colour) = case dict.get(players, id) {
+          Ok(p) -> #(p.name, Some(p.colour))
+          Error(_) -> #("Left the room", None)
+        }
+        let name = case id == model.player.id {
+          True -> name <> " (you)"
+          False -> name
+        }
+        html.div([attribute.class("score-row")], [
+          case colour {
+            Some(colour) -> head_icon(colour)
+            None -> html.div([attribute.class("swatch")], [])
+          },
+          html.div([], [html.text(name)]),
+          html.div([attribute.style("font-weight", "800")], [
+            html.text(int.to_string(score)),
+          ]),
+        ])
+      })
+    None -> []
+  }
+  html.div([attribute.class("panel scoreboard")], [
+    html.h3([], [html.text("Scoreboard")]),
+    ..rows
+  ])
+}
+
+/// The host picks the points to win and how often trails have gaps; the
+/// others see what was picked.
+fn view_match_settings(
+  lobby_info: LobbyInfo,
+  we_are_host: Bool,
+  player: lobby.Player,
+) -> Element(AppMsg) {
+  let default = match.default_target(set.size(lobby_info.players))
+  let target_label = fn(target) {
+    case target {
+      None -> "Auto (" <> int.to_string(default) <> ")"
+      Some(target) -> int.to_string(target)
+    }
+  }
+  let set_target = fn(value) {
+    LobbyMsg(SetMatchSettings(
+      player,
+      int.parse(value) |> option.from_result,
+      lobby_info.gaps,
+    ))
+  }
+  let set_gaps = fn(value) {
+    LobbyMsg(SetMatchSettings(
+      player,
+      lobby_info.target,
+      simulation.gaps_from_string(value)
+        |> result.unwrap(lobby_info.gaps),
+    ))
+  }
+  let target_options =
+    [
+      None,
+      Some(1),
+      Some(2),
+      Some(3),
+      Some(5),
+      Some(10),
+      Some(15),
+      Some(20),
+      Some(30),
+    ]
+    |> list.map(fn(target) {
+      let value = case target {
+        None -> "auto"
+        Some(t) -> int.to_string(t)
+      }
+      html.option(
+        [
+          attribute.value(value),
+          attribute.selected(target == lobby_info.target),
+        ],
+        target_label(target),
+      )
+    })
+  let gap_options =
+    simulation.all_gaps
+    |> list.map(fn(gaps) {
+      let name = simulation.gaps_to_string(gaps)
+      html.option(
+        [attribute.value(name), attribute.selected(gaps == lobby_info.gaps)],
+        name,
+      )
+    })
+  let field = fn(id, label, control) {
+    html.div([attribute.class("field")], [
+      html.label([attribute.for(id)], [html.text(label)]),
+      control,
+    ])
+  }
+  // Settings can't change once a match has started.
+  let can_change = we_are_host && lobby_info.status != lobby.Playing
+  html.div([attribute.class("match-settings")], case can_change {
+    True -> [
+      field(
+        "target-points",
+        "First to",
+        html.select(
+          [attribute.id("target-points"), event.on_change(set_target)],
+          target_options,
+        ),
+      ),
+      field(
+        "gap-frequency",
+        "Gaps",
+        html.select(
+          [attribute.id("gap-frequency"), event.on_change(set_gaps)],
+          gap_options,
+        ),
+      ),
+    ]
+    False -> [
+      html.div([attribute.class("meta")], [
+        html.text(
+          "First to "
+          <> target_label(lobby_info.target)
+          <> " · Gaps: "
+          <> simulation.gaps_to_string(lobby_info.gaps),
+        ),
+      ]),
+    ]
+  })
+}
+
+fn head_icon(colour: colour.Colour) -> Element(AppMsg) {
+  svg.svg(
+    [
+      attribute.class("player-avatar"),
+      attribute.attribute("viewBox", "0 0 100 100"),
+      attribute.attribute("width", "20px"),
+      attribute.attribute("height", "20px"),
+    ],
+    [player.to_svg_head(colour, 90.0, 50.0, 20.0, 10.0, 20.0, 90.0)],
+  )
 }
 
 fn view_lobby_list(model: AppModel) -> Element(AppMsg) {
@@ -1323,9 +1445,68 @@ fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
           ],
         ),
         html.div([attribute.class("players")], player_list),
+        view_match_settings(lobby_info, we_are_host, model.player),
+        view_match_progress(model, lobby_info),
       ])
     }
   }
 
   html.div([attribute.class("panel room-players")], [content])
+}
+
+/// Between rounds, the scores so far and when the next round starts. After a
+/// match, how it ended.
+fn view_match_progress(
+  model: AppModel,
+  lobby_info: LobbyInfo,
+) -> Element(AppMsg) {
+  case lobby_info.match, lobby_info.status {
+    None, _ -> element.none()
+    Some(m), lobby.Playing ->
+      html.div([attribute.class("match-progress")], [
+        html.p([attribute.class("meta")], [
+          html.text(
+            "After round "
+            <> int.to_string(m.round)
+            <> ". "
+            <> next_round_text(lobby_info.next_round_in),
+          ),
+        ]),
+        view_scoreboard(model, lobby_info),
+      ])
+    Some(m), _ ->
+      html.div([attribute.class("match-progress")], [
+        html.p([attribute.class("meta")], [
+          html.text(winner_text(model, lobby_info, m)),
+        ]),
+        view_scoreboard(model, lobby_info),
+      ])
+  }
+}
+
+fn next_round_text(next_round_in: Option(Int)) -> String {
+  case next_round_in {
+    Some(1) -> "The next round starts in 1 second, or when everyone's ready."
+    Some(n) ->
+      "The next round starts in "
+      <> int.to_string(n)
+      <> " seconds, or when everyone's ready."
+    None -> "The next round is starting."
+  }
+}
+
+fn winner_text(
+  model: AppModel,
+  lobby_info: LobbyInfo,
+  m: match.Match,
+) -> String {
+  case match.winner(m) {
+    Some(id) if id == model.player.id -> "You won the last match!"
+    Some(id) ->
+      case list.find(set.to_list(lobby_info.players), fn(p) { p.id == id }) {
+        Ok(p) -> p.name <> " won the last match."
+        Error(_) -> "The last match is over."
+      }
+    None -> "The last match is over."
+  }
 }

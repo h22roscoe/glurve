@@ -4,11 +4,16 @@ import { newPlayer, roomItem } from "./helpers";
 // Two players, each in their own browser context (so their own cookie and
 // player id), create and join a room, ready up and play a game to the end.
 
-const endText = /You Win!|Game Over/;
+// Shown on both boards when the match ends.
+const matchOver = /wins the match|You win the match!|Game over/;
+// Shown when any round ends, including the last.
+const roundOver = /wins round|win round|Nobody wins|wins the match|win the match|Game over/;
 
-test("two players can create, join and play a game to the end", async ({
+test("two players can create, join and play a match to the end", async ({
   browser,
 }) => {
+  // A match is several rounds of countdown, play and results.
+  test.setTimeout(180_000);
   // A space in the name checks it survives the trip through the game URL.
   const room = `e2e ${Date.now()}`;
   const host = await newPlayer(browser);
@@ -27,6 +32,11 @@ test("two players can create, join and play a game to the end", async ({
     await expect(roomItem(host, room)).toContainText("Players: 2/");
   });
 
+  await test.step("host sets a short match", async () => {
+    await host.locator("#target-points").selectOption("2");
+    await expect(guest.locator(".match-settings")).toContainText("First to 2");
+  });
+
   await test.step("both ready up and the game starts", async () => {
     for (const page of [host, guest]) {
       await page.getByRole("button", { name: "Ready", exact: true }).click();
@@ -36,7 +46,7 @@ test("two players can create, join and play a game to the end", async ({
     }
   });
 
-  await test.step("players steer until the game ends", async () => {
+  await test.step("the host steers for a while", async () => {
     const svg = host.locator("#game-svg");
     await svg.focus();
     // Wait out the 3-second countdown, then weave left and right.
@@ -48,11 +58,29 @@ test("two players can create, join and play a game to the end", async ({
       await host.keyboard.up(key);
       await host.waitForTimeout(250);
     }
-    // With no more input both players eventually hit a wall or a trail.
-    for (const page of [host, guest]) {
-      await expect(page.locator("#game-svg text", { hasText: endText }))
+  });
+
+  await test.step("between rounds, players see the scores and ready up", async () => {
+    // With no more input, players hit walls and trails round after round
+    // until one of them has 2 points.
+    for (let round = 1; round <= 10; round++) {
+      await expect(host.locator("#game-svg text", { hasText: roundOver }))
         .toBeVisible({ timeout: 60_000 });
+      if ((await host.locator("#game-svg text", { hasText: matchOver }).count()) > 0) {
+        return;
+      }
+      for (const page of [host, guest]) {
+        await expect(page.getByText(`After round ${round}.`)).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator(".score-row")).toHaveCount(2);
+      }
+      for (const page of [host, guest]) {
+        await page.getByRole("button", { name: "Ready", exact: true }).click();
+      }
+      for (const page of [host, guest]) {
+        await expect(page.locator("#game-svg")).toBeVisible({ timeout: 15_000 });
+      }
     }
+    throw new Error("the match didn't end in 10 rounds");
   });
 
   await test.step("both players saw the same game", async () => {
@@ -69,17 +97,27 @@ test("two players can create, join and play a game to the end", async ({
     expect(trails[0].length).toBeGreaterThan(0);
     expect(trails[0]).toEqual(trails[1]);
 
-    // Either one player won, or they crashed at the same moment.
+    // With two players a tie can't reach the target, so someone won.
     const results = await Promise.all(
       [host, guest].map((page) =>
-        page.locator("#game-svg text", { hasText: endText }).first().textContent(),
+        page.locator("#game-svg text", { hasText: matchOver }).first().textContent(),
       ),
     );
-    expect(results.sort()).toEqual(
-      results.includes("You Win!")
-        ? ["Game Over", "You Win!"]
-        : ["Game Over", "Game Over"],
-    );
+    expect(results.filter((text) => text === "You win the match!")).toHaveLength(1);
+    expect(results.filter((text) => text?.endsWith(" wins the match"))).toHaveLength(1);
+
+    // The scoreboard shows the winner on 2 points, at the top.
+    for (const page of [host, guest]) {
+      await expect(page.locator(".score-row").first()).toContainText("2");
+    }
+  });
+
+  await test.step("everyone goes back to the room to play again", async () => {
+    for (const page of [host, guest]) {
+      await expect(page.getByRole("button", { name: "Ready", exact: true }))
+        .toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/won the last match/)).toBeVisible();
+    }
   });
 
   for (const page of [host, guest]) await page.context().close();

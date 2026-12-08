@@ -3,9 +3,10 @@
 //// from each update, draws them, and sends the player's turns.
 
 import game/game_server.{
-  type Head, type Phase, type Update, Countdown, Ended, Frame, Head, Playing,
-  Snapshot,
+  type Head, type Phase, type Update, Countdown, Frame, Head, MatchOver, Playing,
+  RoundOver, Snapshot,
 }
+import game/match.{type Match}
 import game/trail.{type Trail}
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
@@ -62,6 +63,8 @@ pub type Model {
 pub type Board {
   Board(
     phase: Phase,
+    match: Match,
+    names: Dict(String, String),
     size: Int,
     colours: Dict(String, Colour),
     heads: Dict(String, Head),
@@ -109,9 +112,11 @@ fn turn(model: Model, direction: TurnDirection) -> #(Model, Effect(GameMsg)) {
 
 fn apply(board: Option(Board), update: Update) -> Board {
   case update, board {
-    Snapshot(phase:, size:, snakes:), _ ->
+    Snapshot(phase:, match:, names:, size:, snakes:), _ ->
       Board(
         phase:,
+        match:,
+        names:,
         size:,
         colours: snakes
           |> list.map(fn(s) { #(s.id, s.colour) })
@@ -128,10 +133,11 @@ fn apply(board: Option(Board), update: Update) -> Board {
           |> list.map(fn(s) { #(s.id, s.trail) })
           |> dict.from_list,
       )
-    Frame(phase:, heads:, changes:), Some(board) ->
+    Frame(phase:, match:, heads:, changes:), Some(board) ->
       Board(
         ..board,
         phase:,
+        match:,
         heads: heads |> list.map(fn(h) { #(h.id, h) }) |> dict.from_list,
         trails: list.fold(changes, board.trails, fn(trails, change) {
           let #(id, change) = change
@@ -351,13 +357,35 @@ fn view_board(model: Model, board: Board) -> Element(GameMsg) {
 
   // The trails stay on the board at the end, under the result.
   let me = Some(model.player_id)
+  let round = int.to_string(board.match.round)
+  let name = fn(id) {
+    dict.get(board.names, id) |> option.from_result |> option.unwrap("Someone")
+  }
   let overlay = case board.phase {
-    Countdown(count) -> draw_countdown(count)
-    Ended(winner) if winner == me -> [
-      #("result", result_text("You Win!")),
+    Countdown(count) -> [
+      #("round", result_text("Round " <> round, y: "30%")),
+      ..draw_countdown(count)
     ]
-    Ended(_) -> [#("result", result_text("Game Over"))]
     Playing -> []
+    RoundOver(winner) if winner == me -> [
+      #("result", result_text("You win round " <> round <> "!", y: "50%")),
+    ]
+    RoundOver(Some(winner)) -> [
+      #(
+        "result",
+        result_text(name(winner) <> " wins round " <> round, y: "50%"),
+      ),
+    ]
+    RoundOver(None) -> [
+      #("result", result_text("Nobody wins round " <> round, y: "50%")),
+    ]
+    MatchOver(winner) if winner == me -> [
+      #("result", result_text("You win the match!", y: "50%")),
+    ]
+    MatchOver(Some(winner)) -> [
+      #("result", result_text(name(winner) <> " wins the match", y: "50%")),
+    ]
+    MatchOver(None) -> [#("result", result_text("Game over", y: "50%"))]
   }
 
   let size = int.to_string(board.size)
@@ -488,11 +516,11 @@ fn draw_head(head: Head, colour: Colour) -> #(String, Element(GameMsg)) {
   )
 }
 
-fn result_text(text: String) -> Element(GameMsg) {
+fn result_text(text: String, y y: String) -> Element(GameMsg) {
   svg.text(
     [
       attribute.attribute("x", "50%"),
-      attribute.attribute("y", "50%"),
+      attribute.attribute("y", y),
       attribute.attribute("text-anchor", "middle"),
       attribute.attribute("dominant-baseline", "middle"),
       attribute.attribute("font-size", "24"),

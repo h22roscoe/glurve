@@ -80,7 +80,7 @@ docker run --rm -p 1234:1234 glurve
 - [x] More diverse start positions
 - [ ] Highlighting of player during countdown
 - [ ] Clean up of rooms that are >1 day old
-- [ ] (Longer term) Multiple rounds in a game
+- [x] (Longer term) Multiple rounds in a game
 - [ ] (Longer term) Points per round and scoreboard display
 - [ ] (Longer term) Power ups in game
 - [ ] (Longer term) Join as spectator
