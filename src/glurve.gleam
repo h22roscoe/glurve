@@ -1,12 +1,12 @@
 import app/app_socket
 import envoy
 import game/game_socket
+import gleam/bytes_tree
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/http/request
 import gleam/http/response
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/otp/actor.{type Started}
 import gleam/result
 import gleam/set
@@ -67,20 +67,33 @@ pub fn main() {
 
 // WEBSOCKET -------------------------------------------------------------------
 
+fn user_id(req: request.Request(mist.Connection)) -> Result(String, Nil) {
+  request.get_cookies(req)
+  |> list.key_find("glurve_user_id")
+}
+
+/// Continues with the value, or responds with the given status code.
+fn require(
+  result: Result(a, e),
+  or status: Int,
+  then next: fn(a) -> response.Response(mist.ResponseData),
+) -> response.Response(mist.ResponseData) {
+  case result {
+    Ok(value) -> next(value)
+    Error(_) ->
+      response.new(status)
+      |> response.set_body(mist.Bytes(bytes_tree.new()))
+  }
+}
+
 fn serve_app_ws(
   req: request.Request(mist.Connection),
   topic: Topic(AppSharedMsg(LobbyMsg)),
   lobby_manager: Started(Subject(LobbyManagerMsg)),
 ) -> response.Response(mist.ResponseData) {
-  let assert Some(user_id) =
-    request.get_cookies(req)
-    |> list.fold(None, fn(acc, c) {
-      case c {
-        #("glurve_user_id", id) -> Some(id)
-        _ -> acc
-      }
-    })
-    as "User ID cookie not found"
+  // The cookie is set when the page loads, so a client without one did not
+  // come from the page.
+  use user_id <- require(user_id(req), or: 401)
 
   mist.websocket(
     request: req,
@@ -97,17 +110,14 @@ fn serve_game_ws(
   lobby_manager: Started(Subject(LobbyManagerMsg)),
   seed: Seed,
 ) -> response.Response(mist.ResponseData) {
-  let assert Some(user_id) =
-    request.get_cookies(req)
-    |> list.fold(None, fn(acc, c) {
-      case c {
-        #("glurve_user_id", id) -> Some(id)
-        _ -> acc
-      }
-    })
-    as "User ID cookie not found"
+  // The cookie is set when the page loads, so a client without one did not
+  // come from the page.
+  use user_id <- require(user_id(req), or: 401)
 
-  let l = lobby_manager.get_lobby(lobby_manager.data, lobby_id)
+  use l <- require(
+    lobby_manager.get_lobby(lobby_manager.data, lobby_id),
+    or: 404,
+  )
   let game_topic = lobby.get_game_topic(l.data)
   let lobby_info = lobby.get_lobby_info(l.data)
   let num_players = set.size(lobby_info.players)
