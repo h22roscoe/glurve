@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newPlayer, roomItem } from "./helpers";
+import { newPlayer, roomHeading, roomItem } from "./helpers";
 
 // Two players, each in their own browser context (so their own cookie and
 // player id), create and join a room, ready up and play a game to the end.
@@ -22,14 +22,14 @@ test("two players can create, join and play a match to the end", async ({
   await test.step("host creates a room and is put in it", async () => {
     await host.locator("#room-name").fill(room);
     await host.getByRole("button", { name: "Create Room" }).click();
-    await expect(roomItem(host, room).getByText("Joined")).toBeVisible();
+    await expect(roomHeading(host, room)).toBeVisible();
   });
 
   await test.step("guest sees the room and joins it", async () => {
     await expect(roomItem(guest, room)).toBeVisible();
     await roomItem(guest, room).getByRole("button", { name: "Join" }).click();
-    await expect(roomItem(guest, room).getByText("Joined")).toBeVisible();
-    await expect(roomItem(host, room)).toContainText("Players: 2/");
+    await expect(roomHeading(guest, room)).toBeVisible();
+    await expect(host.locator(".room-header")).toContainText("2 of");
   });
 
   await test.step("host sets a short match", async () => {
@@ -70,8 +70,9 @@ test("two players can create, join and play a match to the end", async ({
         return;
       }
       for (const page of [host, guest]) {
-        await expect(page.getByText(`After round ${round}.`)).toBeVisible({ timeout: 15_000 });
-        await expect(page.locator(".score-row")).toHaveCount(2);
+        await expect(page.getByRole("heading", { name: `After round ${round}` }))
+          .toBeVisible({ timeout: 15_000 });
+        await expect(page.locator(".player .score")).toHaveCount(2);
       }
       for (const page of [host, guest]) {
         await page.getByRole("button", { name: "Ready", exact: true }).click();
@@ -116,7 +117,7 @@ test("two players can create, join and play a match to the end", async ({
     for (const page of [host, guest]) {
       await expect(page.getByRole("button", { name: "Ready", exact: true }))
         .toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText(/won the last match/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: /won the match/ })).toBeVisible();
     }
   });
 

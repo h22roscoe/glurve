@@ -326,7 +326,6 @@ input::placeholder {
   white-space: nowrap;
 }
 
-.pill--joined,
 .pill--ready {
   background: var(--ready-background);
   border-color: transparent;
@@ -344,6 +343,7 @@ input::placeholder {
   background: var(--faff-pink);
   color: #000;
   vertical-align: 0.1em;
+  white-space: nowrap;
 }
 
 /* ---------- LOBBY ---------- */
@@ -359,14 +359,94 @@ input::placeholder {
   gap: 1.5rem;
 }
 
+/* ---------- ROOM ---------- */
+#room.screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  /* The last row takes up the side's extra height, not the status. */
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas:
+    "header header"
+    "status side"
+    "players side"
+    ". side";
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.room-header {
+  grid-area: header;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+}
+
+.room-header h1 {
+  font-size: 2rem;
+  overflow-wrap: anywhere;
+}
+
+.room-header .btn {
+  margin-left: auto;
+  align-self: center;
+}
+
+.room-status {
+  grid-area: status;
+  border-left: 4px solid var(--faff-pink-dark);
+}
+
+.room-status h2 {
+  font-size: 1.6rem;
+}
+
+.room-status p {
+  margin: 0.4rem 0 0;
+}
+
+.progress {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--card-border);
+  overflow: hidden;
+}
+
+/* The server sends the time left once a second: slide smoothly between. */
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--faff-pink-dark);
+  transition: width 1s linear;
+}
+
+.room-players {
+  grid-area: players;
+}
+
+.room-side {
+  grid-area: side;
+  display: grid;
+  gap: 1.5rem;
+}
+
+.room-side h2 {
+  font-size: 1.1rem;
+}
+
 @media (max-width: 800px) {
   #lobby.screen {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Once you're in a room, it's what you need: put it first. */
-  .room-players {
-    order: -1;
+  #room.screen {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "header"
+      "status"
+      "players"
+      "side";
   }
 }
 
@@ -429,7 +509,7 @@ input::placeholder {
 
 .player {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   gap: 0.75rem;
   align-items: center;
   padding: 0.6rem 0.75rem;
@@ -488,6 +568,11 @@ input::placeholder {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.player .score {
+  min-width: 1.5rem;
+  text-align: right;
 }
 
 .match-settings .meta {

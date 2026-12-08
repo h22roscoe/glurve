@@ -360,7 +360,7 @@ fn view_board(model: Model, board: Board) -> Element(GameMsg) {
   let name = fn(id) {
     dict.get(board.names, id) |> option.from_result |> option.unwrap("Someone")
   }
-  let next_round = "Next round in a moment"
+  let next_round = "Scores next"
   let overlay = case board.phase {
     Countdown(count) -> [
       #("countdown", draw_countdown(count)),

@@ -686,13 +686,21 @@ fn view(model: AppModel) -> Element(AppMsg) {
 }
 
 fn view_lobby(model: AppModel) -> Element(AppMsg) {
+  case model.current_lobby {
+    None -> view_rooms(model)
+    Some(lobby_info) -> view_room_screen(model, lobby_info)
+  }
+}
+
+/// Making and finding rooms.
+fn view_rooms(model: AppModel) -> Element(AppMsg) {
   html.div([attribute.class("container")], [
     html.div([attribute.id("lobby"), attribute.class("screen")], [
       html.div([attribute.class("lobby-column")], [
         view_create_join_form(model),
         view_lobby_list(model),
       ]),
-      view_lobby_players(model),
+      view_how_to_play(),
     ]),
   ])
 }
@@ -997,19 +1005,14 @@ fn view_room(
         ),
       ]),
     ]),
-    case model.current_lobby {
-      Some(current) if current.name == name ->
-        html.span([attribute.class("pill pill--joined")], [html.text("Joined")])
-      _ ->
-        html.button(
-          [
-            attribute.class("btn"),
-            attribute.disabled(info.status != lobby.Waiting),
-            event.on_click(LobbyMsg(JoinLobby(model.player, name))),
-          ],
-          [html.text("Join")],
-        )
-    },
+    html.button(
+      [
+        attribute.class("btn"),
+        attribute.disabled(info.status != lobby.Waiting),
+        event.on_click(LobbyMsg(JoinLobby(model.player, name))),
+      ],
+      [html.text("Join")],
+    ),
   ])
 }
 
@@ -1071,87 +1074,182 @@ fn view_create_join_form(model: AppModel) -> Element(AppMsg) {
   ])
 }
 
-fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
-  case model.current_lobby {
-    None -> view_how_to_play()
-    Some(lobby_info) -> {
-      // The host first, then everyone else by name.
-      let players =
-        set.to_list(lobby_info.players)
-        |> list.sort(fn(a, b) {
-          case a.id == lobby_info.host_id, b.id == lobby_info.host_id {
-            True, False -> order.Lt
-            False, True -> order.Gt
-            _, _ -> string.compare(a.name, b.name)
-          }
-        })
-      let we_are_host = lobby_info.host_id == model.player.id
-      let we_are_ready =
-        list.any(players, fn(p) {
-          p.id == model.player.id && p.status == lobby.Ready
-        })
-      let ready_count = list.count(players, fn(p) { p.status == lobby.Ready })
+/// The room you're in: who's in it, their scores during and after a match,
+/// and what happens next.
+fn view_room_screen(model: AppModel, lobby_info: LobbyInfo) -> Element(AppMsg) {
+  let we_are_host = lobby_info.host_id == model.player.id
+  let scores = case lobby_info.match {
+    Some(m) -> m.scores
+    None -> dict.new()
+  }
+  // Highest score first once there are scores, otherwise the host first.
+  let players =
+    set.to_list(lobby_info.players)
+    |> list.sort(fn(a, b) {
+      let score = fn(p: lobby.Player) {
+        dict.get(scores, p.id) |> result.unwrap(0)
+      }
+      let host_first = case
+        a.id == lobby_info.host_id,
+        b.id == lobby_info.host_id
+      {
+        True, False -> order.Lt
+        False, True -> order.Gt
+        _, _ -> order.Eq
+      }
+      int.compare(score(b), score(a))
+      |> order.break_tie(host_first)
+      |> order.break_tie(string.compare(a.name, b.name))
+    })
+  let score_of = fn(p: lobby.Player) {
+    case lobby_info.match {
+      Some(_) -> Some(dict.get(scores, p.id) |> result.unwrap(0))
+      None -> None
+    }
+  }
 
+  html.div([attribute.class("container")], [
+    html.div([attribute.id("room"), attribute.class("screen")], [
+      html.div([attribute.class("room-header")], [
+        html.h1([], [html.text(lobby_info.name)]),
+        html.span([attribute.class("meta")], [
+          html.text(
+            int.to_string(list.length(players))
+            <> " of "
+            <> int.to_string(lobby_info.max_players)
+            <> " players",
+          ),
+        ]),
+        html.button(
+          [
+            attribute.class("btn btn--ghost btn--small"),
+            event.on_click(LobbyMsg(LeaveLobby(model.player))),
+          ],
+          [html.text("Leave room")],
+        ),
+      ]),
+      view_room_status(model, lobby_info, players),
       html.section([attribute.class("panel room-players")], [
         html.div([attribute.class("panel-header")], [
-          html.h2([], [html.text(lobby_info.name)]),
-          html.span([attribute.class("meta")], [
-            html.text(
-              int.to_string(ready_count)
-              <> " of "
-              <> int.to_string(list.length(players))
-              <> " ready",
-            ),
+          html.h2([], [
+            html.text(case lobby_info.match {
+              Some(_) -> "Scores"
+              None -> "Players"
+            }),
           ]),
+          case lobby_info.match {
+            Some(m) ->
+              html.span([attribute.class("meta")], [
+                html.text("First to " <> int.to_string(m.target)),
+              ])
+            None -> element.none()
+          },
         ]),
         html.div(
           [attribute.class("players")],
-          list.map(players, fn(p) { view_player(model, lobby_info, p) }),
+          list.map(players, fn(p) {
+            view_player(model, lobby_info, p, score_of(p))
+          }),
         ),
-        view_match_settings(lobby_info, we_are_host, model.player),
-        view_match_progress(model, lobby_info),
-        html.div([attribute.class("room-actions")], [
+        html.p([attribute.class("hint")], [
+          html.text("Click your curve's head to change colour."),
+        ]),
+      ]),
+      html.aside([attribute.class("room-side")], [
+        html.section([attribute.class("panel")], [
+          html.h2([], [html.text("Match settings")]),
+          view_match_settings(lobby_info, we_are_host, model.player),
+        ]),
+        view_how_to_play(),
+      ]),
+    ]),
+  ])
+}
+
+/// What's happening in the room, and the Ready button.
+fn view_room_status(
+  model: AppModel,
+  lobby_info: LobbyInfo,
+  players: List(lobby.Player),
+) -> Element(AppMsg) {
+  let we_are_ready =
+    list.any(players, fn(p) {
+      p.id == model.player.id && p.status == lobby.Ready
+    })
+  let ready =
+    int.to_string(list.count(players, fn(p) { p.status == lobby.Ready }))
+    <> " of "
+    <> int.to_string(list.length(players))
+    <> " ready."
+  let #(title, text, progress) = case lobby_info.match, lobby_info.status {
+    Some(m), lobby.Playing -> #(
+      "After round " <> int.to_string(m.round),
+      next_round_text(lobby_info.next_round_in) <> " " <> ready,
+      case lobby_info.next_round_in {
+        // Heads for where it will be at the next tick, a second from now.
+        Some(left) ->
+          Some(
+            int.max(0, left - 1)
+            * 100
+            / int.max(1, lobby_info.timing.between_rounds),
+          )
+        None -> None
+      },
+    )
+    Some(m), _ -> #(
+      winner_text(model, lobby_info, m),
+      "Ready up to play again. " <> ready,
+      None,
+    )
+    None, _ -> #(
+      "Get ready",
+      "The match starts when everyone is ready. " <> ready,
+      None,
+    )
+  }
+  html.section([attribute.class("panel room-status")], [
+    html.div([], [
+      html.h2([], [html.text(title)]),
+      html.p([], [html.text(text)]),
+    ]),
+    case progress {
+      Some(percent) ->
+        html.div([attribute.class("progress")], [
+          html.span(
+            [attribute.style("width", int.to_string(percent) <> "%")],
+            [],
+          ),
+        ])
+      None -> element.none()
+    },
+    html.div([attribute.class("room-actions")], [
+      case we_are_ready {
+        True ->
           html.button(
             [
-              attribute.class("btn btn--ghost"),
-              event.on_click(LobbyMsg(LeaveLobby(model.player))),
+              attribute.class("btn"),
+              event.on_click(LobbyMsg(PlayerNotReady(model.player))),
             ],
-            [html.text("Leave")],
-          ),
-          case we_are_ready {
-            True ->
-              html.button(
-                [
-                  attribute.class("btn"),
-                  event.on_click(LobbyMsg(PlayerNotReady(model.player))),
-                ],
-                [html.text("Not ready")],
-              )
-            False ->
-              html.button(
-                [
-                  attribute.class("btn btn--primary"),
-                  event.on_click(LobbyMsg(PlayerReady(model.player))),
-                ],
-                [html.text("Ready")],
-              )
-          },
-        ]),
-        html.p([attribute.class("hint")], [
-          html.text(case we_are_ready {
-            True -> "The game starts when everyone is ready."
-            False -> "Click your curve's head to change colour."
-          }),
-        ]),
-      ])
-    }
-  }
+            [html.text("Not ready")],
+          )
+        False ->
+          html.button(
+            [
+              attribute.class("btn btn--primary"),
+              event.on_click(LobbyMsg(PlayerReady(model.player))),
+            ],
+            [html.text("Ready")],
+          )
+      },
+    ]),
+  ])
 }
 
 fn view_player(
   model: AppModel,
   lobby_info: LobbyInfo,
   p: lobby.Player,
+  score: Option(Int),
 ) -> Element(AppMsg) {
   let is_us = p.id == model.player.id
   let avatar = case is_us {
@@ -1202,6 +1300,11 @@ fn view_player(
     html.span([attribute.class(status_class)], [
       html.text(lobby.player_status_to_string(p.status)),
     ]),
+    case score {
+      Some(score) ->
+        html.span([attribute.class("score")], [html.text(int.to_string(score))])
+      None -> element.none()
+    },
   ])
 }
 
@@ -1233,36 +1336,6 @@ fn view_how_to_play() -> Element(AppMsg) {
   ])
 }
 
-/// Between rounds, the scores so far and when the next round starts. After a
-/// match, how it ended.
-fn view_match_progress(
-  model: AppModel,
-  lobby_info: LobbyInfo,
-) -> Element(AppMsg) {
-  case lobby_info.match, lobby_info.status {
-    None, _ -> element.none()
-    Some(m), lobby.Playing ->
-      html.div([attribute.class("match-progress")], [
-        html.p([attribute.class("meta")], [
-          html.text(
-            "After round "
-            <> int.to_string(m.round)
-            <> ". "
-            <> next_round_text(lobby_info.next_round_in),
-          ),
-        ]),
-        view_scoreboard(model, lobby_info),
-      ])
-    Some(m), _ ->
-      html.div([attribute.class("match-progress")], [
-        html.p([attribute.class("meta")], [
-          html.text(winner_text(model, lobby_info, m)),
-        ]),
-        view_scoreboard(model, lobby_info),
-      ])
-  }
-}
-
 fn next_round_text(next_round_in: Option(Int)) -> String {
   case next_round_in {
     Some(1) -> "The next round starts in 1 second, or when everyone's ready."
@@ -1280,12 +1353,12 @@ fn winner_text(
   m: match.Match,
 ) -> String {
   case match.winner(m) {
-    Some(id) if id == model.player.id -> "You won the last match!"
+    Some(id) if id == model.player.id -> "You won the match!"
     Some(id) ->
       case list.find(set.to_list(lobby_info.players), fn(p) { p.id == id }) {
-        Ok(p) -> p.name <> " won the last match."
-        Error(_) -> "The last match is over."
+        Ok(p) -> p.name <> " won the match"
+        Error(_) -> "The match is over"
       }
-    None -> "The last match is over."
+    None -> "The match is over"
   }
 }
