@@ -1144,7 +1144,11 @@ fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
                   ),
                   colour_picker.colour_picker(
                     model.open_colour_picker,
-                    pick_colour_msg,
+                    taken: lobby.taken_colours(
+                      lobby_info.players,
+                      model.player.id,
+                    ),
+                    on_click: pick_colour_msg,
                   ),
                 ],
               )
@@ -1246,7 +1250,11 @@ fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
                 True ->
                   colour_picker.colour_picker(
                     model.open_colour_picker,
-                    pick_colour_msg,
+                    taken: lobby.taken_colours(
+                      lobby_info.players,
+                      model.player.id,
+                    ),
+                    on_click: pick_colour_msg,
                   )
                 False -> element.none()
               },

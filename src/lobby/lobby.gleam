@@ -2,6 +2,7 @@ import game/game_shared_message.{type GameSharedMsg}
 import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/otp/actor.{type Started}
+import gleam/result
 import gleam/set.{type Set}
 import glubsub.{type Topic}
 import gluid
@@ -116,19 +117,7 @@ fn handle_lobby_msg(
 ) -> actor.Next(LobbyInfo, LobbyMsg) {
   case msg {
     JoinLobby(player, lobby_id) if lobby_id == state.name -> {
-      let used_colours =
-        state.players
-        |> set.to_list()
-        |> list.map(fn(p) { p.colour })
-        |> set.from_list()
-
-      let available_colours =
-        colour.all()
-        |> set.difference(used_colours)
-        |> set.to_list()
-
-      let gen = random.uniform(colour.Red, available_colours)
-      let colour = rng.sample(gen)
+      let colour = random_free_colour(taken_colours(state.players, player.id))
       let new_player = Player(..player, colour: colour)
 
       case state.status {
@@ -241,6 +230,19 @@ fn handle_lobby_msg(
       actor.continue(LobbyInfo(..state, players: new_players))
     }
     PlayerPickedColour(player, colour) -> {
+      // Another player may have taken the colour since the picker was drawn;
+      // if so, keep the player's current colour.
+      let colour = case
+        set.contains(taken_colours(state.players, player.id), colour)
+      {
+        True ->
+          state.players
+          |> set.to_list()
+          |> list.find(fn(p) { p.id == player.id })
+          |> result.map(fn(p) { p.colour })
+          |> result.unwrap(player.colour)
+        False -> colour
+      }
       let new_players =
         set.map(state.players, fn(p) {
           case p.id == player.id {
@@ -339,6 +341,31 @@ pub fn get_lobby_info(subject: Subject(LobbyMsg)) -> LobbyInfo {
 
 pub fn close_lobby(subject: Subject(LobbyMsg)) -> Nil {
   actor.send(subject, CloseLobby)
+}
+
+/// The colours the other players in the lobby are using.
+pub fn taken_colours(
+  players: Set(Player),
+  player_id: String,
+) -> Set(colour.Colour) {
+  players
+  |> set.to_list()
+  |> list.filter(fn(p) { p.id != player_id })
+  |> list.map(fn(p) { p.colour })
+  |> set.from_list()
+}
+
+/// The colours nobody is using, or every colour if they are all taken.
+pub fn free_colours(taken: Set(colour.Colour)) -> List(colour.Colour) {
+  case set.difference(colour.all(), taken) |> set.to_list() {
+    [] -> colour.all() |> set.to_list()
+    free -> free
+  }
+}
+
+fn random_free_colour(taken: Set(colour.Colour)) -> colour.Colour {
+  let assert [first, ..rest] = free_colours(taken)
+  rng.sample(random.uniform(first, rest))
 }
 
 fn room_code() -> String {
