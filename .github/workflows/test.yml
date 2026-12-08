@@ -1,10 +1,10 @@
 name: test
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
+  # Pushes to main run this through the Deploy workflow, which deploys only
+  # if it passes.
+  workflow_call:
 
 permissions:
   contents: read
