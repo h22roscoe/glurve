@@ -14,6 +14,8 @@
             pkgs.gleam
             pkgs.beam27Packages.erlang
             pkgs.beam27Packages.rebar3
+            # For the Playwright end-to-end tests in e2e/
+            pkgs.nodejs_22
           ];
         };
       });
