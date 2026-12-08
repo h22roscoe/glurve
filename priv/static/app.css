@@ -1,14 +1,17 @@
+/* Lexend and Outfit, as on gleam.run, served from here. Both are under the
+   SIL Open Font License: see fonts/*-OFL.txt. */
 @font-face {
   font-family: "Lexend";
   font-display: swap;
-  font-weight: 400;
-  src: url("https://gleam.run/fonts/Lexend.woff2") format("woff2");
+  font-weight: 100 900;
+  src: url("/static/fonts/Lexend.woff2") format("woff2");
 }
 
 @font-face {
   font-family: "Outfit";
   font-display: swap;
-  src: url("https://gleam.run/fonts/Outfit.woff") format("woff");
+  font-weight: 100 900;
+  src: url("/static/fonts/Outfit.woff2") format("woff2");
 }
 
 html,

@@ -52,6 +52,18 @@ fn glurve_user_id() -> String {
 
 // HTML ------------------------------------------------------------------------
 
+const site_url = "https://glurve-fever.fly.dev/"
+
+const description =
+  "Steer your curve, leave a trail and outlast everyone. A multiplayer game in your browser, written in Gleam."
+
+fn meta_property(property: String, content: String) -> element.Element(a) {
+  html.meta([
+    attribute.attribute("property", property),
+    attribute.content(content),
+  ])
+}
+
 fn serve_html(req: Request) -> Response {
   let html =
     html([attribute.lang("en")], [
@@ -62,6 +74,35 @@ fn serve_html(req: Request) -> Response {
           attribute.content("width=device-width, initial-scale=1"),
         ]),
         html.title([], "Glurve Fever"),
+        html.meta([
+          attribute.name("description"),
+          attribute.content(description),
+        ]),
+        html.meta([attribute.name("theme-color"), attribute.content("#ffaff3")]),
+        html.link([
+          attribute.rel("icon"),
+          attribute.type_("image/svg+xml"),
+          attribute.href("/static/favicon.svg"),
+        ]),
+        // How links to the game look when shared.
+        meta_property("og:type", "website"),
+        meta_property("og:title", "Glurve Fever"),
+        meta_property("og:description", description),
+        meta_property("og:url", site_url),
+        meta_property("og:image", site_url <> "static/og.png"),
+        meta_property("og:image:width", "1200"),
+        meta_property("og:image:height", "630"),
+        html.meta([
+          attribute.name("twitter:card"),
+          attribute.content("summary_large_image"),
+        ]),
+        html.link([
+          attribute.rel("preload"),
+          attribute.href("/static/fonts/Lexend.woff2"),
+          attribute.attribute("as", "font"),
+          attribute.type_("font/woff2"),
+          attribute.attribute("crossorigin", ""),
+        ]),
         html.script(
           [attribute.type_("module"), attribute.src("/lustre/runtime.mjs")],
           "",
