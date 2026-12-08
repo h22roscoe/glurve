@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/otp/actor.{type Started}
 import gleam/result
 import gleam/set
@@ -685,10 +686,14 @@ fn view(model: AppModel) -> Element(AppMsg) {
 }
 
 fn view_lobby(model: AppModel) -> Element(AppMsg) {
-  html.div([attribute.id("lobby"), attribute.class("screen")], [
-    view_lobby_list(model),
-    view_create_join_form(model),
-    view_lobby_players(model),
+  html.div([attribute.class("container")], [
+    html.div([attribute.id("lobby"), attribute.class("screen")], [
+      html.div([attribute.class("lobby-column")], [
+        view_create_join_form(model),
+        view_lobby_list(model),
+      ]),
+      view_lobby_players(model),
+    ]),
   ])
 }
 
@@ -807,7 +812,7 @@ fn view_scoreboard(model: AppModel, lobby_info: LobbyInfo) -> Element(AppMsg) {
         }
         html.div([attribute.class("score-row")], [
           case colour {
-            Some(colour) -> head_icon(colour)
+            Some(colour) -> head_icon(colour, size: 20)
             None -> html.div([attribute.class("swatch")], [])
           },
           html.div([], [html.text(name)]),
@@ -927,13 +932,14 @@ fn view_match_settings(
   })
 }
 
-fn head_icon(colour: colour.Colour) -> Element(AppMsg) {
+fn head_icon(colour: colour.Colour, size size: Int) -> Element(AppMsg) {
+  let size = int.to_string(size) <> "px"
   svg.svg(
     [
       attribute.class("player-avatar"),
       attribute.attribute("viewBox", "0 0 100 100"),
-      attribute.attribute("width", "20px"),
-      attribute.attribute("height", "20px"),
+      attribute.attribute("width", size),
+      attribute.attribute("height", size),
     ],
     [player.to_svg_head(colour, 90.0, 50.0, 20.0, 10.0, 20.0, 90.0)],
   )
@@ -1072,221 +1078,165 @@ fn view_create_join_form(model: AppModel) -> Element(AppMsg) {
 }
 
 fn view_lobby_players(model: AppModel) -> Element(AppMsg) {
-  let pick_colour_msg = fn(colour: colour.Colour) {
-    LobbyMsg(PlayerPickedColour(model.player, colour))
-  }
-  let content = case model.current_lobby {
-    None ->
-      html.div([attribute.class("empty-state")], [
-        html.div([attribute.class("empty-state-icon")], [html.text("🚪")]),
-        html.div([attribute.class("empty-state-title")], [
-          html.text("No room selected"),
-        ]),
-        html.div([attribute.class("empty-state-text")], [
-          html.text("Select a room to see players"),
-        ]),
-      ])
+  case model.current_lobby {
+    None -> view_how_to_play()
     Some(lobby_info) -> {
-      let players = set.to_list(lobby_info.players)
-      let #(hosts, other_players) =
-        list.partition(players, fn(player) { player.id == lobby_info.host_id })
-      let assert Ok(host) = list.first(hosts)
-      let we_are_host = host.id == model.player.id
-      let host_elem =
-        html.div([attribute.class("player")], [
-          case we_are_host {
-            True ->
-              html.div(
-                [
-                  attribute.class("avatar"),
-                  event.on_click(ChangingColour),
-                ],
-                [
-                  svg.svg(
-                    [
-                      attribute.class("player-avatar"),
-                      attribute.attribute("viewBox", "0 0 100 100"),
-                      attribute.attribute("width", "24px"),
-                      attribute.attribute("height", "24px"),
-                    ],
-                    [
-                      player.to_svg_head(
-                        host.colour,
-                        90.0,
-                        50.0,
-                        20.0,
-                        10.0,
-                        20.0,
-                        90.0,
-                      ),
-                    ],
-                  ),
-                  colour_picker.colour_picker(
-                    model.open_colour_picker,
-                    taken: lobby.taken_colours(
-                      lobby_info.players,
-                      model.player.id,
-                    ),
-                    on_click: pick_colour_msg,
-                  ),
-                ],
-              )
-            False ->
-              html.div([attribute.class("avatar")], [
-                svg.svg(
-                  [
-                    attribute.class("player-avatar"),
-                    attribute.attribute("viewBox", "0 0 100 100"),
-                    attribute.attribute("width", "24px"),
-                    attribute.attribute("height", "24px"),
-                  ],
-                  [
-                    player.to_svg_head(
-                      host.colour,
-                      90.0,
-                      50.0,
-                      20.0,
-                      10.0,
-                      20.0,
-                      90.0,
-                    ),
-                  ],
-                ),
-              ])
-          },
-          html.div([], [
-            html.h3([], [
-              html.text(host.name),
-            ]),
-            html.div([attribute.class("meta")], [
-              html.text(
-                "Status: " <> lobby.player_status_to_string(host.status),
-              ),
-            ]),
-          ]),
-          html.div([attribute.class("player-actions")], [
-            html.span([attribute.class("pill")], [html.text("Host")]),
-            case we_are_host {
-              True ->
-                element.fragment([
-                  html.button(
-                    [
-                      attribute.class("btn"),
-                      attribute.class("btn--ghost"),
-                      event.on_click(LobbyMsg(LeaveLobby(model.player))),
-                    ],
-                    [
-                      html.text("Leave"),
-                    ],
-                  ),
-                  html.button(
-                    [
-                      attribute.class("btn"),
-                      event.on_click(LobbyMsg(PlayerReady(model.player))),
-                    ],
-                    [html.text("Ready")],
-                  ),
-                ])
-              False -> element.none()
-            },
-          ]),
-        ])
-      let other_players_list = {
-        use player <- list.map(other_players)
-        let is_us = player.id == model.player.id
-        html.div([attribute.class("player")], [
-          html.div(
-            [
-              attribute.class("avatar"),
-              ..case is_us {
-                True -> [
-                  event.on_click(ChangingColour),
-                ]
-                False -> []
-              }
-            ],
-            [
-              svg.svg(
-                [
-                  attribute.class("player-avatar"),
-                  attribute.attribute("viewBox", "0 0 100 100"),
-                  attribute.attribute("width", "24px"),
-                  attribute.attribute("height", "24px"),
-                ],
-                [
-                  player.to_svg_head(
-                    player.colour,
-                    90.0,
-                    50.0,
-                    20.0,
-                    10.0,
-                    20.0,
-                    90.0,
-                  ),
-                ],
-              ),
-              case is_us {
-                True ->
-                  colour_picker.colour_picker(
-                    model.open_colour_picker,
-                    taken: lobby.taken_colours(
-                      lobby_info.players,
-                      model.player.id,
-                    ),
-                    on_click: pick_colour_msg,
-                  )
-                False -> element.none()
-              },
-            ],
-          ),
-          html.div([], [
-            html.h3([], [
-              html.text(player.name),
-            ]),
-            html.div([attribute.class("meta")], [
-              html.text(
-                "Status: " <> lobby.player_status_to_string(player.status),
-              ),
-            ]),
-          ]),
-          case is_us {
-            True ->
-              html.div([attribute.class("player-actions")], [
-                html.span([attribute.class("pill")], [html.text("You")]),
-                html.button(
-                  [
-                    attribute.class("btn"),
-                    attribute.class("btn--ghost"),
-                    event.on_click(LobbyMsg(LeaveLobby(model.player))),
-                  ],
-                  [
-                    html.text("Leave"),
-                  ],
-                ),
-                html.button(
-                  [
-                    attribute.class("btn"),
-                    event.on_click(LobbyMsg(PlayerReady(model.player))),
-                  ],
-                  [html.text("Ready")],
-                ),
-              ])
-            False -> element.none()
-          },
-        ])
-      }
-      let player_list = [host_elem, ..other_players_list]
+      // The host first, then everyone else by name.
+      let players =
+        set.to_list(lobby_info.players)
+        |> list.sort(fn(a, b) {
+          case a.id == lobby_info.host_id, b.id == lobby_info.host_id {
+            True, False -> order.Lt
+            False, True -> order.Gt
+            _, _ -> string.compare(a.name, b.name)
+          }
+        })
+      let we_are_host = lobby_info.host_id == model.player.id
+      let we_are_ready =
+        list.any(players, fn(p) {
+          p.id == model.player.id && p.status == lobby.Ready
+        })
+      let ready_count = list.count(players, fn(p) { p.status == lobby.Ready })
 
-      element.fragment([
-        html.h2([], [html.text(lobby_info.name)]),
-        html.div([attribute.class("players")], player_list),
+      html.section([attribute.class("panel room-players")], [
+        html.div([attribute.class("panel-header")], [
+          html.h2([], [html.text(lobby_info.name)]),
+          html.span([attribute.class("meta")], [
+            html.text(
+              int.to_string(ready_count)
+              <> " of "
+              <> int.to_string(list.length(players))
+              <> " ready",
+            ),
+          ]),
+        ]),
+        html.div(
+          [attribute.class("players")],
+          list.map(players, fn(p) { view_player(model, lobby_info, p) }),
+        ),
         view_match_settings(lobby_info, we_are_host, model.player),
         view_match_progress(model, lobby_info),
+        html.div([attribute.class("room-actions")], [
+          html.button(
+            [
+              attribute.class("btn btn--ghost"),
+              event.on_click(LobbyMsg(LeaveLobby(model.player))),
+            ],
+            [html.text("Leave")],
+          ),
+          case we_are_ready {
+            True ->
+              html.button(
+                [
+                  attribute.class("btn"),
+                  event.on_click(LobbyMsg(PlayerNotReady(model.player))),
+                ],
+                [html.text("Not ready")],
+              )
+            False ->
+              html.button(
+                [
+                  attribute.class("btn btn--primary"),
+                  event.on_click(LobbyMsg(PlayerReady(model.player))),
+                ],
+                [html.text("Ready")],
+              )
+          },
+        ]),
+        html.p([attribute.class("hint")], [
+          html.text(case we_are_ready {
+            True -> "The game starts when everyone is ready."
+            False -> "Click your curve's head to change colour."
+          }),
+        ]),
       ])
     }
   }
+}
 
-  html.div([attribute.class("panel room-players")], [content])
+fn view_player(
+  model: AppModel,
+  lobby_info: LobbyInfo,
+  p: lobby.Player,
+) -> Element(AppMsg) {
+  let is_us = p.id == model.player.id
+  let avatar = case is_us {
+    True ->
+      html.div(
+        [
+          attribute.class("avatar avatar--mine"),
+          attribute.title("Change colour"),
+          event.on_click(ChangingColour),
+        ],
+        [
+          head_icon(p.colour, size: 24),
+          colour_picker.colour_picker(
+            model.open_colour_picker,
+            taken: lobby.taken_colours(lobby_info.players, model.player.id),
+            on_click: fn(colour) {
+              LobbyMsg(PlayerPickedColour(model.player, colour))
+            },
+          ),
+        ],
+      )
+    False ->
+      html.div([attribute.class("avatar")], [head_icon(p.colour, size: 24)])
+  }
+  let status_class = case p.status {
+    lobby.Ready -> "pill pill--ready"
+    _ -> "pill"
+  }
+  html.div([attribute.classes([#("player", True), #("player--me", is_us)])], [
+    avatar,
+    html.div([attribute.class("player-name")], [
+      // Names are like "jolly_fermat": let long ones wrap after the "_".
+      element.fragment(
+        p.name
+        |> string.split("_")
+        |> list.map(html.text)
+        |> list.intersperse(element.fragment([html.text("_"), html.wbr([])])),
+      ),
+      case is_us {
+        True -> html.span([attribute.class("you")], [html.text(" (you)")])
+        False -> element.none()
+      },
+      case p.id == lobby_info.host_id {
+        True -> html.span([attribute.class("tag")], [html.text("Host")])
+        False -> element.none()
+      },
+    ]),
+    html.span([attribute.class(status_class)], [
+      html.text(lobby.player_status_to_string(p.status)),
+    ]),
+  ])
+}
+
+fn view_how_to_play() -> Element(AppMsg) {
+  let step = fn(title, text) {
+    html.li([], [
+      html.strong([], [html.text(title)]),
+      html.text(" " <> text),
+    ])
+  }
+  html.section([attribute.class("panel how-to-play")], [
+    html.h2([], [html.text("How to play")]),
+    html.ol([], [
+      step("Make a room,", "or join one, and send its name to your friends."),
+      step("Ready up.", "The round starts once everyone in the room is ready."),
+      step(
+        "Steer",
+        "with ← → or A D, or hold the mouse or a finger where you want to go.",
+      ),
+      step(
+        "Don't crash",
+        "into the walls or any trail. Slip through the gaps in trails.",
+      ),
+      step(
+        "Outlast everyone.",
+        "You score a point each time someone else crashes. First to the target wins.",
+      ),
+    ]),
+  ])
 }
 
 /// Between rounds, the scores so far and when the next round starts. After a

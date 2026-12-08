@@ -54,6 +54,8 @@ fn glurve_user_id() -> String {
 
 const site_url = "https://glurve-fever.fly.dev/"
 
+const repo_url = "https://github.com/h22roscoe/glurve"
+
 const description =
   "Steer your curve, leave a trail and outlast everyone. A multiplayer game in your browser, written in Gleam."
 
@@ -115,30 +117,53 @@ fn serve_html(req: Request) -> Response {
       html.body([], [
         html.nav([attribute.class("page-nav")], [
           html.div([attribute.class("container")], [
-            html.h1([], [html.text("🎮 Glurve Fever")]),
-            html.button(
-              [
-                attribute.data("theme-toggle", "light"),
-                attribute.class("darkmode-toggle"),
-              ],
-              [
-                html.script([attribute.src("/static/theme-switcher.js")], ""),
-                html.img([
-                  attribute.src("/static/mode-switch-dark.svg"),
-                  attribute.alt("Dark mode switch icon"),
-                  attribute.class("toggle-icon toggle-dark"),
-                ]),
-                html.img([
-                  attribute.src("/static/mode-switch-light.svg"),
-                  attribute.alt("Light mode switch icon"),
-                  attribute.class("toggle-icon toggle-light"),
-                ]),
-              ],
-            ),
+            html.a([attribute.class("nav-brand"), attribute.href("/")], [
+              html.img([
+                attribute.src("/static/favicon.svg"),
+                attribute.alt(""),
+              ]),
+              html.text("Glurve Fever"),
+            ]),
+            html.div([attribute.class("nav-links")], [
+              html.a([attribute.href(repo_url)], [html.text("GitHub")]),
+              html.button(
+                [
+                  attribute.data("theme-toggle", "light"),
+                  attribute.class("darkmode-toggle"),
+                ],
+                [
+                  html.script([attribute.src("/static/theme-switcher.js")], ""),
+                  html.img([
+                    attribute.src("/static/mode-switch-dark.svg"),
+                    attribute.alt("Dark mode switch icon"),
+                    attribute.class("toggle-icon toggle-dark"),
+                  ]),
+                  html.img([
+                    attribute.src("/static/mode-switch-light.svg"),
+                    attribute.alt("Light mode switch icon"),
+                    attribute.class("toggle-icon toggle-light"),
+                  ]),
+                ],
+              ),
+            ]),
           ]),
         ]),
-        html.div([attribute.class("app")], [
+        html.main([attribute.class("app")], [
           server_component.element([server_component.route("/ws")], []),
+        ]),
+        html.footer([attribute.class("page-footer")], [
+          html.div([attribute.class("container")], [
+            html.span([], [
+              html.text("A multiplayer curve game, written in "),
+              html.a([attribute.href("https://gleam.run")], [html.text("Gleam")]),
+              html.text(" with "),
+              html.a([attribute.href("https://hexdocs.pm/lustre")], [
+                html.text("Lustre"),
+              ]),
+              html.text("."),
+            ]),
+            html.a([attribute.href(repo_url)], [html.text("Source on GitHub")]),
+          ]),
         ]),
       ]),
     ])
