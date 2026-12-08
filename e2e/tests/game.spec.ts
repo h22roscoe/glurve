@@ -55,13 +55,31 @@ test("two players can create, join and play a game to the end", async ({
     }
   });
 
-  await test.step("at most one player is told they won", async () => {
+  await test.step("both players saw the same game", async () => {
+    // One game runs for everyone, so both boards end up with the same trails.
+    const trails = await Promise.all(
+      [host, guest].map((page) =>
+        page
+          .locator("#game-svg polyline")
+          .evaluateAll((lines) =>
+            lines.map((line) => line.getAttribute("points")).sort(),
+          ),
+      ),
+    );
+    expect(trails[0].length).toBeGreaterThan(0);
+    expect(trails[0]).toEqual(trails[1]);
+
+    // Either one player won, or they crashed at the same moment.
     const results = await Promise.all(
       [host, guest].map((page) =>
         page.locator("#game-svg text", { hasText: endText }).first().textContent(),
       ),
     );
-    expect(results.filter((text) => text === "You Win!").length).toBeLessThanOrEqual(1);
+    expect(results.sort()).toEqual(
+      results.includes("You Win!")
+        ? ["Game Over", "You Win!"]
+        : ["Game Over", "Game Over"],
+    );
   });
 
   for (const page of [host, guest]) await page.context().close();

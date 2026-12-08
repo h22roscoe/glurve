@@ -1,17 +1,11 @@
 import game/game.{type GameMsg}
-import game/game_shared_message
-import gleam/dict
+import game/game_server
 import gleam/erlang/process.{type Selector, type Subject}
 import gleam/json
 import gleam/option.{type Option, Some}
-import glubsub
-import lobby/lobby.{type LobbyMsg}
 import lustre
 import lustre/server_component
 import mist
-import player/player
-import prng/random.{type Seed}
-import shared_messages.{type AppSharedMsg}
 
 pub type GameSocket {
   GameSocket(
@@ -29,18 +23,12 @@ pub type GameSocketInit =
 pub fn init(
   _,
   user_id: String,
-  lobby_id: String,
-  app_topic: glubsub.Topic(AppSharedMsg(LobbyMsg)),
-  topic: glubsub.Topic(game_shared_message.GameSharedMsg),
-  players: dict.Dict(String, player.Player),
-  seed: Seed,
+  game: Subject(game_server.Message),
 ) -> GameSocketInit {
-  let game = game.component()
-
   let assert Ok(component) =
     lustre.start_server_component(
-      game,
-      game.StartArgs(lobby_id:, user_id:, app_topic:, topic:, players:, seed:),
+      game.component(),
+      game.StartArgs(user_id:, game:),
     )
 
   let self = process.new_subject()

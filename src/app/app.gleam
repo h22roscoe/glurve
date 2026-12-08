@@ -12,9 +12,9 @@ import gleam/string
 import gleam/uri
 import glubsub.{type Topic}
 import lobby/lobby.{
-  type LobbyInfo, type LobbyMsg, CloseLobby, ExitGame, GetGameTopic,
-  GetLobbyInfo, JoinLobby, LeaveLobby, LobbyInfo, PlayerChangingColour,
-  PlayerNotReady, PlayerPickedColour, PlayerReady,
+  type LobbyInfo, type LobbyMsg, CloseLobby, ExitGame, GetLobbyInfo, JoinLobby,
+  LeaveLobby, LobbyInfo, PlayerChangingColour, PlayerNotReady,
+  PlayerPickedColour, PlayerReady,
 }
 import lobby/lobby_manager.{
   type LobbyManagerMsg, CreateLobby, ListLobbies, RemoveLobby, SearchLobbies,
@@ -581,9 +581,6 @@ fn update_lobby_msg(
         }
         None -> #(model, effect.none())
       }
-    }
-    GetGameTopic(_) -> {
-      #(model, effect.none())
     }
     GetLobbyInfo(_) -> {
       #(model, effect.none())
