@@ -7,6 +7,8 @@
 
 ## Development
 
+With Nix, `nix develop path:.` gives a shell with Gleam, Erlang/OTP 27 and rebar3.
+
 ```sh
 gleam run   # Run the game
 gleam test  # Run the tests
