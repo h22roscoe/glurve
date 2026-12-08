@@ -7,6 +7,7 @@ import glubsub.{type Topic}
 import gluid
 import player/colour
 import prng/random
+import rng
 import shared_messages.{
   type AppSharedMsg, AllPlayersReady, LobbyClosed, LobbyJoined, LobbyLeft,
   LobbySharedMsg, PlayerBecameNotReady, PlayerBecameReady, PlayerExitedGame,
@@ -127,7 +128,7 @@ fn handle_lobby_msg(
         |> set.to_list()
 
       let gen = random.uniform(colour.Red, available_colours)
-      let colour = random.random_sample(gen)
+      let colour = rng.sample(gen)
       let new_player = Player(..player, colour: colour)
 
       case state.status {
@@ -307,7 +308,10 @@ pub fn player_not_ready(subject: Subject(LobbyMsg), player: Player) -> Nil {
   actor.send(subject, PlayerNotReady(player))
 }
 
-pub fn player_changing_colour(subject: Subject(LobbyMsg), player: Player) -> Nil {
+pub fn player_changing_colour(
+  subject: Subject(LobbyMsg),
+  player: Player,
+) -> Nil {
   actor.send(subject, PlayerChangingColour(player))
 }
 

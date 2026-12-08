@@ -21,7 +21,10 @@ pub fn handle_request(request: Request) -> Response {
   }
 }
 
-fn middleware(req: Request, handle_request: fn(Request) -> Response) -> Response {
+fn middleware(
+  req: Request,
+  handle_request: fn(Request) -> Response,
+) -> Response {
   // Permit browsers to simulate methods other than GET and POST using the
   // `_method` query parameter.
   let req = wisp.method_override(req)
@@ -97,7 +100,7 @@ fn serve_html(req: Request) -> Response {
         ]),
       ]),
     ])
-    |> element.to_document_string_tree
+    |> element.to_document_string
 
   case wisp.get_cookie(req, "glurve_user_id", wisp.PlainText) {
     Ok(_) -> {

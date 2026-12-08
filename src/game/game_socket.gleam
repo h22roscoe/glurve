@@ -10,7 +10,7 @@ import lustre
 import lustre/server_component
 import mist
 import player/player
-import prng/seed.{type Seed}
+import prng/random.{type Seed}
 import shared_messages.{type AppSharedMsg}
 
 pub type GameSocket {
