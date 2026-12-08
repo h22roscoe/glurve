@@ -32,6 +32,7 @@ fn with_snakes(
     step: 0,
     snakes: snakes |> list.map(fn(s) { #(s.id, s) }) |> dict.from_list,
     seed: seed(1),
+    gaps: simulation.NormalGaps,
   )
 }
 
@@ -59,7 +60,7 @@ fn run(sim: simulation.Simulation, steps: Int) -> simulation.Simulation {
 pub fn start_positions_are_spread_out_and_on_the_board_test() {
   range(1, 50)
   |> list.each(fn(n) {
-    let sim = simulation.new(players(4), seed(n))
+    let sim = simulation.new(players(4), simulation.NormalGaps, seed(n))
     let size = int.to_float(sim.size)
     let snakes = simulation.snakes(sim)
     assert list.length(snakes) == 4
@@ -79,8 +80,8 @@ pub fn start_positions_are_spread_out_and_on_the_board_test() {
 }
 
 pub fn games_differ_by_seed_test() {
-  let a = simulation.new(players(2), seed(1))
-  let b = simulation.new(players(2), seed(2))
+  let a = simulation.new(players(2), simulation.NormalGaps, seed(1))
+  let b = simulation.new(players(2), simulation.NormalGaps, seed(2))
   assert simulation.snakes(a) != simulation.snakes(b)
 }
 
@@ -173,4 +174,23 @@ pub fn board_size_grows_with_players_test() {
   assert simulation.board_size(2) == 480
   assert simulation.board_size(4) == 560
   assert simulation.board_size(100) == 900
+}
+
+pub fn no_gaps_means_one_unbroken_trail_test() {
+  let sim =
+    simulation.new([#("a", colour.Red)], simulation.NoGaps, seed(3))
+    |> run(400)
+  let snakes = simulation.snakes(sim)
+  list.each(snakes, fn(s) {
+    let segments =
+      trail.chunks(s.trail) |> list.map(fn(c) { c.segment }) |> list.unique
+    assert segments == [0] || segments == []
+  })
+}
+
+pub fn gap_settings_round_trip_test() {
+  list.each(simulation.all_gaps, fn(gaps) {
+    assert simulation.gaps_from_string(simulation.gaps_to_string(gaps))
+      == Ok(gaps)
+  })
 }

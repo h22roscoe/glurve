@@ -89,7 +89,8 @@ pub fn start(
   players: List(#(String, Colour)),
   settings: Settings,
 ) -> Result(Subject(Message), actor.StartError) {
-  let simulation = simulation.new(players, rng.random_seed())
+  let simulation =
+    simulation.new(players, simulation.NormalGaps, rng.random_seed())
   let started =
     actor.new_with_initialiser(1000, fn(self) {
       let selector =
