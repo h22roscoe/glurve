@@ -67,6 +67,12 @@ docker build -t glurve .
 docker run --rm -p 1234:1234 glurve
 ```
 
+## Known issues
+
+- [ ] Closing the tab doesn't leave the room: the player stays listed, and if they're the host the room stays open. Players should leave when their connection closes, after a short grace period so that refreshing the page doesn't kick them out, and a room should close or get a new host when its host leaves.
+- [ ] The room list asks every room for its details each time it's drawn, which won't scale to many rooms. Rooms could share their summaries when they change instead.
+- [ ] The e2e CI job spends about 4 of its 5 minutes installing Firefox's system packages. Caching them would make pull request checks much quicker.
+
 ## Features needed
 - [x] Join lobby when you create it
 - [x] Add ability for game to communicate back to app when done, which closes the lobby and transitions players to lobby screen
@@ -85,11 +91,11 @@ docker run --rm -p 1234:1234 glurve
 - [ ] (Longer term) Regional rooms
 - [ ] Join by code functionality
 - [ ] Private rooms
-- [ ] Think of ways to add tests
+- [x] Think of ways to add tests
 - [x] More diverse start positions
 - [ ] Highlighting of player during countdown
 - [ ] Clean up of rooms that are >1 day old
 - [x] (Longer term) Multiple rounds in a game
-- [ ] (Longer term) Points per round and scoreboard display
+- [x] (Longer term) Points per round and scoreboard display
 - [ ] (Longer term) Power ups in game
 - [ ] (Longer term) Join as spectator
