@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { newPlayer, roomHeading, roomItem } from "./helpers";
 
 // Two players, each in their own browser context (so their own cookie and
@@ -49,9 +49,11 @@ test("two players can create, join and play a match to the end", async ({
   await test.step("the host steers for a while", async () => {
     const svg = host.locator("#game-svg");
     await svg.focus();
-    // Wait out the 3-second countdown, then weave left and right.
+    // Wait out the 3-second countdown, then weave left and right, stopping
+    // if the round ends first.
     await host.waitForTimeout(3_500);
-    for (let i = 0; i < 6; i++) {
+    const roundResult = host.locator("#game-svg text", { hasText: roundOver });
+    for (let i = 0; i < 6 && (await roundResult.count()) === 0; i++) {
       const key = i % 2 === 0 ? "ArrowLeft" : "ArrowRight";
       await host.keyboard.down(key);
       await host.waitForTimeout(350);
@@ -62,26 +64,36 @@ test("two players can create, join and play a match to the end", async ({
 
   await test.step("between rounds, players see the scores and ready up", async () => {
     // With no more input, players hit walls and trails round after round
-    // until one of them has 2 points.
-    for (let round = 1; round <= 10; round++) {
-      await expect(host.locator("#game-svg text", { hasText: roundOver }))
-        .toBeVisible({ timeout: 60_000 });
-      if ((await host.locator("#game-svg text", { hasText: matchOver }).count()) > 0) {
-        return;
+    // until one of them has 2 points. Rounds can also start without us, when
+    // the wait between them runs out, so follow whatever is on screen rather
+    // than counting rounds.
+    const matchResult = host.locator("#game-svg text", { hasText: matchOver });
+    const afterRound = (page: Page) =>
+      page.getByRole("heading", { name: /^After round \d+$/ });
+    let timesInRoom = 0;
+    const deadline = Date.now() + 150_000;
+    while ((await matchResult.count()) === 0) {
+      if (Date.now() > deadline) throw new Error("the match didn't end");
+      if (await afterRound(host).isVisible()) {
+        timesInRoom++;
+        for (const page of [host, guest]) {
+          await expect(afterRound(page)).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator(".player .score")).toHaveCount(2);
+        }
+        // The next round may start on its own before both clicks land.
+        for (const page of [host, guest]) {
+          await page
+            .getByRole("button", { name: "Ready", exact: true })
+            .click({ timeout: 2_000 })
+            .catch(() => {});
+        }
+        await expect(afterRound(host)).toBeHidden({ timeout: 15_000 });
       }
-      for (const page of [host, guest]) {
-        await expect(page.getByRole("heading", { name: `After round ${round}` }))
-          .toBeVisible({ timeout: 15_000 });
-        await expect(page.locator(".player .score")).toHaveCount(2);
-      }
-      for (const page of [host, guest]) {
-        await page.getByRole("button", { name: "Ready", exact: true }).click();
-      }
-      for (const page of [host, guest]) {
-        await expect(page.locator("#game-svg")).toBeVisible({ timeout: 15_000 });
-      }
+      await host.waitForTimeout(100);
     }
-    throw new Error("the match didn't end in 10 rounds");
+    // One player scores at most a point a round, so 2 points take at least
+    // two rounds, with the room in between.
+    expect(timesInRoom).toBeGreaterThan(0);
   });
 
   await test.step("both players saw the same game", async () => {
