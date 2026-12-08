@@ -1,0 +1,125 @@
+name: Deploy
+
+# Deploys main to Fly.io, guarded by:
+# - CI (unit and e2e tests) must pass on the exact commit first.
+# - The "production" environment only allows main and is the only place
+#   FLY_API_TOKEN (a deploy token scoped to this app) is stored.
+# - A deploy restarts the server and ends any games in progress, so pushes
+#   that don't change the app (docs, tests) are not deployed. Run the
+#   workflow by hand to deploy anyway.
+# - Lobbies live in memory, so there must only ever be one machine.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cancel one halfway through.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/test.yml
+
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.check.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether the app changed
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          app='^(src/|priv/|gleam\.toml$|manifest\.toml$|Dockerfile$|\.dockerignore$|fly\.toml$|\.github/workflows/deploy\.yml$)'
+          if [ "$EVENT" != "push" ]; then
+            echo "Run by hand: deploying."
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          elif ! changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" 2>/dev/null); then
+            echo "Can't diff against $BEFORE: deploying to be safe."
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          elif grep -qE "$app" <<<"$changed"; then
+            echo "App files changed:"
+            grep -E "$app" <<<"$changed"
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No app files changed, not deploying."
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: [ci, changes]
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://glurve-fever.fly.dev
+    permissions:
+      contents: read
+      deployments: read
+    env:
+      FLY_APP: glurve-fever
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+        with:
+          version: 0.5.28
+
+      - name: Check there is at most one machine
+        run: |
+          count=$(flyctl machines list -a "$FLY_APP" --json | jq 'length')
+          if [ "$count" -gt 1 ]; then
+            echo "::error::$FLY_APP has $count machines; in-memory lobbies need exactly one."
+            exit 1
+          fi
+
+      - name: Deploy
+        run: >-
+          flyctl deploy -a "$FLY_APP"
+          --remote-only --ha=false --smoke-checks --wait-timeout 5m
+          --image-label "git-${GITHUB_SHA::7}"
+
+      - name: Check the game is up
+        run: |
+          sleep 20
+          machines=$(flyctl machines list -a "$FLY_APP" --json)
+          count=$(jq 'length' <<<"$machines")
+          states=$(jq -r '[.[].state] | join(",")' <<<"$machines")
+          echo "machines=$count states=$states"
+          if [ "$count" -ne 1 ] || [ "$states" != "started" ]; then
+            echo "::error::Expected one started machine, got $count ($states)."
+            exit 1
+          fi
+          # The page, the Lustre runtime and the stylesheet all load.
+          for path in / /lustre/runtime.mjs /static/app.css; do
+            curl --fail --silent --show-error --retry 5 --retry-delay 5 \
+              --retry-all-errors -o /dev/null "https://$FLY_APP.fly.dev$path"
+            echo "ok $path"
+          done
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy ${GITHUB_SHA::7} (${{ job.status }})"
+            echo "Image label: \`git-${GITHUB_SHA::7}\`"
+            echo
+            echo "To roll back: \`fly releases -a $FLY_APP --image\`, then"
+            echo "\`fly deploy -a $FLY_APP --ha=false --image <previous image>\`."
+          } >> "$GITHUB_STEP_SUMMARY"

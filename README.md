@@ -41,11 +41,15 @@ ffmpeg -ss 0.8 -t 8.4 -i test-results/demo-host.webm \
 
 It runs on [Fly.io](https://fly.io) as the `glurve-fever` app. The `Dockerfile` follows [Gleam's Fly guide](https://gleam.run/deployment/fly/): the official Gleam image builds an Erlang shipment, which runs on a slim Erlang image.
 
+Pushes to `main` deploy automatically through the Deploy workflow (`.github/workflows/deploy.yml`). It runs the unit and e2e tests first, deploys only if the app itself changed, and then checks that the site is up. To deploy by hand, run the workflow from the Actions tab, or:
+
 ```sh
-fly deploy --ha=false
+fly deploy --remote-only --ha=false
 ```
 
-Lobbies and games are held in the server's memory, so the app must run on **exactly one machine**. That's what `--ha=false` is for: with two machines, players on different machines couldn't see each other's lobbies. A deploy restarts the server, which ends any games in progress.
+Lobbies and games are held in the server's memory, so the app must run on **exactly one machine**. That's what `--ha=false` is for: with two machines, players on different machines couldn't see each other's lobbies. A deploy restarts the server, which ends any games in progress, which is why changes to only docs or tests aren't deployed.
+
+The workflow needs a `production` environment in the repository settings, limited to the `main` branch, holding a `FLY_API_TOKEN` secret. Create the token with `fly tokens create deploy -a glurve-fever`, which can only deploy this app.
 
 To try the production image locally:
 
