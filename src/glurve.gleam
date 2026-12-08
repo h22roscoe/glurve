@@ -10,6 +10,7 @@ import gleam/option.{None, Some}
 import gleam/otp/actor.{type Started}
 import gleam/result
 import gleam/set
+import gleam/uri
 import glubsub.{type Topic}
 import lobby/lobby.{type LobbyMsg}
 import lobby/lobby_manager.{type LobbyManagerMsg}
@@ -46,8 +47,10 @@ pub fn main() {
   ) {
     case request.path_segments(req) {
       ["ws"] -> serve_app_ws(req, topic, lobby_manager)
-      ["ws", lobby_id] ->
+      ["ws", lobby_id] -> {
+        let lobby_id = uri.percent_decode(lobby_id) |> result.unwrap(lobby_id)
         serve_game_ws(req, topic, lobby_id, lobby_manager, seed)
+      }
       _ -> wisp_handler(req)
     }
   }

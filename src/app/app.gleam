@@ -9,6 +9,7 @@ import gleam/pair
 import gleam/result
 import gleam/set
 import gleam/string
+import gleam/uri
 import glubsub.{type Topic}
 import lobby/lobby.{
   type LobbyInfo, type LobbyMsg, CloseLobby, ExitGame, GetGameTopic,
@@ -734,7 +735,13 @@ fn view_game(model: AppModel) -> Element(AppMsg) {
                   ],
                   [
                     server_component.element(
-                      [server_component.route("/ws/" <> lobby_info.name)],
+                      [
+                        // Room names can contain spaces and other characters
+                        // that are not valid in a URL path.
+                        server_component.route(
+                          "/ws/" <> uri.percent_encode(lobby_info.name),
+                        ),
+                      ],
                       [],
                     ),
                   ],
