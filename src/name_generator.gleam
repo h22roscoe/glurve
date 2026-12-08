@@ -1,5 +1,5 @@
 import prng/random
-import prng/seed
+import rng
 
 const adjectives = [
   "admiring", "adoring", "affectionate", "agitated", "amazing", "angry",
@@ -745,17 +745,17 @@ fn surnames_generator() {
 }
 
 fn docker_names_generator() {
-  random.map2(adjectives_generator(), surnames_generator(), fn(adj, surname) {
-    adj <> "_" <> surname
-  })
+  use adj <- random.then(adjectives_generator())
+  use surname <- random.map(surnames_generator())
+  adj <> "_" <> surname
 }
 
 /// Generate a Docker-style random name like "clever_turing"
 /// and thread the seed through for purity/reproducibility.
-pub fn generate_name(s: seed.Seed) -> #(String, seed.Seed) {
+pub fn generate_name(s: random.Seed) -> #(String, random.Seed) {
   random.step(docker_names_generator(), s)
 }
 
 pub fn generate_random_name() -> String {
-  random.random_sample(docker_names_generator())
+  rng.sample(docker_names_generator())
 }

@@ -22,7 +22,7 @@ import lustre/event
 import lustre/server_component
 import player/colour
 import player/player
-import prng/seed.{type Seed}
+import prng/random.{type Seed}
 import shared_messages.{type AppSharedMsg}
 
 const head_size = 10.0

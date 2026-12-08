@@ -1,6 +1,5 @@
 import gleam/int
-import prng/random
-import prng/seed.{type Seed}
+import prng/random.{type Seed}
 
 pub type Position {
   Position(x: Float, y: Float)

@@ -100,7 +100,7 @@ fn serve_html(req: Request) -> Response {
         ]),
       ]),
     ])
-    |> element.to_document_string_tree
+    |> element.to_document_string
 
   case wisp.get_cookie(req, "glurve_user_id", wisp.PlainText) {
     Ok(_) -> {

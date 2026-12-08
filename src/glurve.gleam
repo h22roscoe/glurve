@@ -16,7 +16,8 @@ import lobby/lobby_manager.{type LobbyManagerMsg}
 import mist
 import player/player.{Player, Solid, Straight}
 import position
-import prng/seed.{type Seed}
+import prng/random.{type Seed}
+import rng
 import router
 import shared_messages.{type AppSharedMsg}
 import wisp
@@ -34,7 +35,7 @@ pub fn main() {
     envoy.get("SECRET_KEY_BASE")
     |> result.lazy_unwrap(fn() { wisp.random_string(64) })
 
-  let seed = seed.random()
+  let seed = rng.random_seed()
 
   let wisp_handler =
     router.handle_request
@@ -124,7 +125,7 @@ fn serve_game_ws(
           tail: [],
           turning: Straight,
           gap_state: Solid(0),
-          seed: seed.random(),
+          seed: rng.random_seed(),
         )
       dict.insert(acc, player.id, player)
     })

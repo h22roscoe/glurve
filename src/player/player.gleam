@@ -10,7 +10,6 @@ import lustre/element/svg
 import player/colour
 import position.{type Position}
 import prng/random
-import prng/seed
 
 pub const tail_radius = 3.0
 
@@ -41,7 +40,7 @@ pub type Player {
     angle: Float,
     tail: List(List(#(Float, Float))),
     turning: TurnDirection,
-    seed: seed.Seed,
+    seed: random.Seed,
     gap_state: GapState,
   )
 }
@@ -138,9 +137,9 @@ fn solid_for_generator() -> random.Generator(Int) {
 
 fn advance_gap_state(
   gap_state: GapState,
-  seed: seed.Seed,
+  seed: random.Seed,
   tick: Int,
-) -> #(GapState, seed.Seed) {
+) -> #(GapState, random.Seed) {
   case gap_state {
     Gapping(until_tick) ->
       case tick >= until_tick {
