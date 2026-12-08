@@ -2,14 +2,39 @@
 
 ## This is a Gleam implementation of [Curve Fever](https://en.wikipedia.org/wiki/Achtung,_die_Kurve!)
 
+Play it at [glurve-fever.fly.dev](https://glurve-fever.fly.dev).
+
+![Two players' trails curling across the board, ending in "You Win!"](docs/demo.gif)
+
 ## Development
 
-With Nix, `nix develop path:.` gives a shell with Gleam, Erlang/OTP 27 and rebar3.
+With Nix, `nix develop path:.` gives a shell with Gleam, Erlang/OTP 27, rebar3 and Node.
 
 ```sh
 gleam dev   # Run the game with hot reloading
 gleam run   # Run the game
 gleam test  # Run the tests
+```
+
+### End-to-end tests
+
+The Playwright test in `e2e/` starts the server, then has two players in Firefox create and join a room and play a game to the end.
+
+```sh
+cd e2e
+npm install
+npx playwright install firefox
+npx playwright test
+```
+
+`docs/demo.gif` comes from a longer recorded game:
+
+```sh
+RECORD_VIDEO=1 DEMO=1 npx playwright test demo
+# The host's view is saved as test-results/demo-host.webm; make a GIF with:
+ffmpeg -ss 0.8 -t 8.4 -i test-results/demo-host.webm \
+  -vf 'fps=12,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4' \
+  ../docs/demo.gif
 ```
 
 ## Deployment
